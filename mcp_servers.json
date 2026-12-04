@@ -1,0 +1,33 @@
+{
+  "_comment": "MCP servers the agent connects to. Set enabled=false to switch one off (e.g. to test the 'OSM unavailable' case). Commands run from the project folder.",
+  "osm": {
+    "enabled": true,
+    "description": "Existing OpenStreetMap MCP server (jagan-shanmugam/open-streetmap-mcp, PyPI osm-mcp-server 0.1.1)",
+    "command": "osm-mcp-server",
+    "args": [],
+    "env": {}
+  },
+  "pcbs": {
+    "enabled": true,
+    "description": "Custom PCBS statistics server",
+    "command": "python",
+    "args": ["-m", "pcbs_server.server"],
+    "env": {}
+  },
+  "docs": {
+    "enabled": true,
+    "description": "Custom rules and instructions documents server (RAG)",
+    "command": "python",
+    "args": ["-m", "docs_server.server"],
+    "env": {}
+  },
+  "arcgis": {
+    "enabled": true,
+    "description": "Small read-only ArcGIS REST server for the GeoMOLG land-use layer",
+    "command": "python",
+    "args": ["-m", "arcgis_server.server"],
+    "env": {
+      "GEOMOLG_LANDUSE_URL": ""
+    }
+  }
+}

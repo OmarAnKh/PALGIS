@@ -1,0 +1,14 @@
+.env
+cache/*
+!cache/.gitkeep
+docs_server/index/
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+frontend/node_modules/
+frontend/dist/
+
+# old backups, not part of the project
+_to_delete/

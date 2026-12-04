@@ -1,0 +1,48 @@
+# Start everything with:   docker compose up --build
+# Then open:               http://localhost:8000   (API documentation: http://localhost:8000/docs)
+services:
+  # PostgreSQL + PostGIS: does all geometry (distances, areas, coverage gaps) and stores
+  # locality boundaries and OpenStreetMap facilities (open them in QGIS: localhost:5432, palgis/palgis).
+  db:
+    image: postgis/postgis:17-3.6
+    container_name: palgis-db
+    environment:
+      POSTGRES_DB: palgis
+      POSTGRES_USER: palgis
+      POSTGRES_PASSWORD: palgis   # local development database, only reachable from this computer
+    ports:
+      - "127.0.0.1:5432:5432"     # for QGIS and for running without Docker; if 5432 is taken use "127.0.0.1:5433:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h localhost: only true once the real server is up (not during first-time setup)
+      test: ["CMD-SHELL", "pg_isready -h localhost -U palgis -d palgis"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: .
+    image: palgis-assistant:latest
+    container_name: palgis-assistant
+    ports:
+      - "8000:8000"   # backend API + React app
+    env_file:
+      - path: .env          # your GROQ_API_KEY (copy .env.example to .env)
+        required: false
+    environment:
+      DATABASE_URL: postgresql://palgis:palgis@db:5432/palgis   # "db" = the service above
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/app              # your project folder: edit code/data/PDFs without rebuilding
+      - hf-models:/models   # embedding model is downloaded once and kept here
+      - docs-index:/app/docs_server/index   # search index (SQLite is safer in a volume than on a Windows folder)
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+  hf-models:
+  docs-index:

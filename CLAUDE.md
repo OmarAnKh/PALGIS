@@ -1,0 +1,101 @@
+# CLAUDE.md — PalGIS Assistant
+
+Notes for Claude (and teammates) working on this repo. Read this before changing code.
+
+## What this is
+AI assistant (Arabic and English) giving spatial answers and one-page reports about Palestinian localities.
+Pilot: **Ramallah and Al-Bireh** only. University project: 3 students, little GIS experience, 2-week deadline.
+Source of truth for scope: `docs/` + the build prompt and `ERD-01 PalGIS Assistant v0.3.pdf` (project root).
+
+## Golden rules (do not break)
+1. **Simple, beginner-readable code.** Short functions, comments, no clever abstractions. Every file must be explainable in a demo.
+2. **The LLM never computes numbers.** Distances, areas, rates, % come from tools/`geo/helpers.py` only.
+3. **Measure in EPSG:32636 (UTM 36N)** (PostGIS `ST_Transform`), display in EPSG:4326. 1 dunam = 1,000 m². Geometries in Python are GeoJSON dicts.
+4. **Never present SAMPLE data as real PCBS data.** Sample rows have `source_title = "SAMPLE — replace with official PCBS figures"`; the UI shows a warning banner while any exist.
+5. **Rules/regulations answers only from retrieved passages**, cited as «(المصدر: [title_ar]، صفحة [page]، المادة [article])». Never invent titles, pages or articles.
+6. **OSM data = "mapped facilities"** (المرافق المسجّلة على الخريطة); may be incomplete. "Not found" ≠ "does not exist".
+7. **Out of scope:** parcels, roads, routing, neighbourhoods, user accounts, data editing, national coverage. Ask before adding layers, localities or features. (PostGIS was added on 2026-12-03 as the geometry engine; keep geometry in SQL, don't bring back Shapely/GeoPandas/pyproj.)
+8. **No secrets in code.** `GROQ_API_KEY` lives only in `.env` (git-ignored).
+9. Don't hard-code tool names of external MCP servers without checking them (`scripts/check_servers.py`).
+10. The app must keep running if OSM, ArcGIS or Groq fails — return a clear message (in the user's language), never crash.
+11. **Two languages everywhere.** Every UI text goes in BOTH `frontend/src/i18n/ar.ts` and `en.ts` (TypeScript checks they match); every fixed
+    backend message in both languages (`agent.agent.MESSAGES`, `backend/report.py` LABELS, `tools.recommendations`).
+    Data sent to the app (`S.view`) is language-neutral: keys + both names (`name`/`name_en`), never translated labels.
+
+## Architecture
+```
+frontend/ (React + TypeScript + Vite + Tailwind v4 + shadcn/ui; Leaflet map + Geoman drawing, Recharts,
+           react-markdown, TanStack Query; AR RTL / EN LTR; UI redesign plan: docs/ui_redesign/plan.md)
+  └─ HTTP /api ─ backend/main.py (FastAPI; sessions by X-Session-Id header; serves frontend/dist at /)
+       └─ agent/agent.py  PalGISAgent: ChatGroq + LangChain create_agent (max 6 tool calls)
+       ├─ agent/mcp_hub.py   starts the 4 MCP servers once (stdio), keeps sessions open on a background loop
+       ├─ agent/tools.py     analysis tools the LLM calls: set_study_area, find_facilities,
+       │                     nearest_facilities, coverage_gap, facility_rates, locality_report, search_documents
+       ├─ agent/osm_data.py  facilities from OSM MCP `search_category` + geo/osm_fallback.py (areas), cached
+       └─ PCBS + ArcGIS MCP tools bound directly (wrapped for logging)
+MCP servers (mcp_servers.json):
+  osm    existing PyPI osm-mcp-server 0.1.1 (do not rewrite) — see docs/osm_tools.md
+  pcbs   pcbs_server/server.py  (6 tools, CSVs in pcbs_server/data/)
+  docs   docs_server/server.py  (RAG: ChromaDB vectors + BM25, RRF fusion; 3 tools)
+  arcgis arcgis_server/server.py (small custom, GeoMOLG land use; off while GEOMOLG_LANDUSE_URL is empty)
+geo/helpers.py  geometry as SQL in PostgreSQL + PostGIS (geo/db.py: connection + tables); GeoJSON dicts in/out
+db service      postgis/postgis (docker-compose); tables boundaries, osm_fetch, facilities (+ view facilities_latest)
+```
+- Per-user state: `agent/session.py` (`Session`: study area, last distances, view = map layers/table/chart/citations, report, tool log).
+- Raw OSM results are NOT given to the LLM (too many tokens); tools return short JSON summaries.
+- Docs search wrapper (`search_documents` in agent/tools.py) truncates passages for the LLM and stores full ones for the UI citations box.
+- Every tool call is logged (`agent/tool_log.py`) and shown under «كيف حصلنا على هذه النتيجة؟».
+
+## Run / test
+Everything runs in Docker: `docker compose up --build` → http://localhost:8000 (API docs /docs).
+Frontend dev: `cd frontend && npm run dev` → http://localhost:5173 (proxies /api to :8000). `npm run build` = type check.
+`npm run lint` = Oxlint (React hooks rules; ESLint's TypeScript parser does not support TypeScript 7).
+Frontend styles: Tailwind classes with logical sides (`ms-`/`pe-`/`start-`), colours and fonts only in `src/index.css`.
+```
+docker compose run --rm app pytest                          # offline tests (no key, no internet; PostGIS starts automatically)
+docker compose run --rm app python -m scripts.check_servers  # PostGIS check, MCP tools, Groq models
+docker compose run --rm app python -m scripts.download_documents  # download MoLG PDFs + build the index
+docker compose run --rm app python -m geo.db [--clear-cache] # database status / clear cached OSM data
+docker compose run --rm app python -m agent.cli "سؤال"        # CLI
+docker compose run --rm app python -m scripts.run_eval       # 26 test questions -> tests/results.csv
+docker compose run --rm app python -m docs_server.build_index
+docker compose run --rm app python -m scripts.calibrate_docs # pick DOCS_MIN_SIMILARITY
+docker compose run --rm app python -m pcbs_server.prepare_data
+```
+Local (no Docker) needs **Python 3.13** (osm-mcp-server requires it) and the database: `docker compose up -d db`
+(`DATABASE_URL` in `.env`). Run scripts as modules from the repo root.
+Tests use a fake LLM, fake OSM data and `EMBED_MODEL=fake` — keep new tests offline the same way.
+Tests that need geometry take the `postgis` fixture (conftest.py); they are skipped if the database is not running.
+
+## Data
+- PCBS CSVs: `pcbs_server/data/` (headers fixed — see build prompt §8). Add localities by adding rows only.
+- Rules PDFs: `docs_server/documents/` + one row per PDF in `catalogue.csv`. Only catalogued PDFs are indexed.
+  `scripts/download_documents.py` downloads the 5 MoLG regulations and fills `catalogue.csv`.
+  `build_index.chars_text` rebuilds each PDF line from letter positions (fixes swapped ligatures like «األبنية» and
+  numbers out of place in right-to-left lines); don't go back to `page.get_text("text")`. `table_rows` writes ruled
+  tables (e.g. setbacks/ratios per zone, Table 2 of the 2011 regulation) one labelled row per line, and each
+  row is its own passage (the agent cuts passages to 180 words, so long table passages lost rows).
+  The documents are Arabic: the `search_documents` tool tells the model to search in Arabic (English queries score low).
+  BM25 uses light Arabic stemming (`common/text.tokenize`). Bump `build_index.INDEX_VERSION` when any of this changes.
+  Index lives in the `docs-index` Docker volume (`docs_server/index/`); rebuilt automatically on start when PDFs/catalogue change.
+  `docs_server/index_report.csv` flags scanned pages (no OCR) and fixed reversed-Arabic lines.
+- Caches live in PostGIS: OSM facilities (`osm_fetch` + `facilities`), locality polygons (`boundaries`).
+  A saved download is reused for 7 days for any box it COVERS (`ST_Covers`); if OSM is unreachable, an older
+  covering download is used (the tool log and the model's note give its date). `python -m scripts.load_osm`
+  saves the whole pilot area (run before demos). Public Overpass is unreliable: osm-mcp-server gets 406
+  (no User-Agent), so points usually come from geo/osm_fallback.py (several servers, OVERPASS_URLS).
+  Reset with `python -m geo.db --clear-cache`. Open them in QGIS (localhost:5432, palgis/palgis).
+- Embeddings: local `intfloat/multilingual-e5-base` (needs `passage: ` / `query: ` prefixes; handled in docs_server/embedder.py).
+
+## Defaults
+Health gap 1,000 m · schools 500 m · population = latest year (2026) · fallback boundary = 2 km circle around PCBS centre (labelled approximate) · Groq model `openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b`, temperature 0.
+
+## Conventions
+- User-facing text in Arabic (MSA) and English (`Session.language`, chosen in the UI; the model gets
+  «Reply language»); code, comments, docstrings and the system prompt in English.
+- MCP tool docstrings: English + one Arabic example (the LLM reads them to choose tools). Keep them short.
+- PCBS tools return `{"status": "ok", "value", "unit", "year", "data_type", "geography", "source_title", "source_url"}` or `{"status": "not_available", "reason", "suggestion"}`.
+- After changing code, run `pytest`. After changing prompts or tools, run `scripts.run_eval` (target: correct tool ≥ 21/26).
+
+## Ownership (ERD)
+Student A: agent/, geo/, arcgis_server/ · Student B: pcbs_server/, docs_server/ · Student C: frontend/, backend/, report, tests/docs.

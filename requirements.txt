@@ -1,0 +1,43 @@
+# Python 3.13 (the OSM MCP server requires Python >= 3.13)
+# Docker installs the CPU-only build of torch first (see Dockerfile). For a local install:
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+
+# Backend API (the React app in frontend/ is built with Node, see Dockerfile)
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+# Report images (map snapshot and chart) with Arabic text
+matplotlib==3.11.2
+arabic-reshaper==3.1.0
+python-bidi==0.6.12
+
+# Agent and LLM
+langchain==1.5.2
+langchain-core==1.8.5
+langgraph==1.2.25
+langchain-mcp-adapters==0.3.2
+langchain-groq==1.2.1
+groq==1.7.0
+mcp==1.30.0
+python-dotenv==1.2.4
+
+# Existing OSM MCP server (jagan-shanmugam/open-streetmap-mcp)
+osm-mcp-server==0.1.1
+
+# Data and RAG
+pandas==3.1.2
+openpyxl==3.1.5
+rapidfuzz==3.14.7
+pymupdf==2.2
+sentence-transformers==6.3.0
+transformers==5.25.1
+chromadb==1.5.9
+rank-bm25==0.2.2
+numpy==2.5.5
+requests==2.34.2
+
+# Geometry: PostgreSQL + PostGIS (the "db" service in docker-compose.yml) does all the maths
+psycopg[binary]==3.3.9
+
+# Tests
+pytest==9.2.0

@@ -1,0 +1,99 @@
+"""Tests for the FastAPI backend: real PCBS/Docs/ArcGIS MCP servers, OSM switched off, no Groq key
+(so no internet is needed). Endpoints that draw a study area need PostGIS (`postgis` fixture)."""
+import pytest
+from fastapi.testclient import TestClient
+
+from agent.agent import MESSAGES
+from backend import report as report_page
+from backend.main import app
+
+A = {"X-Session-Id": "test-session-aaaa"}
+B = {"X-Session-Id": "test-session-bbbb"}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("DISABLE_SERVERS", "osm")
+        with TestClient(app) as c:
+            app.state.agent.api_key = ""   # never call Groq in tests
+            yield c
+
+
+def test_meta_lists_localities_and_servers(client):
+    meta = client.get("/api/meta").json()
+    codes = [loc["pcbs_code"] for loc in meta["localities"]]
+    assert "SAMPLE-RAM" in codes and meta["servers"]["pcbs"] == "ok" and meta["servers"]["osm"] == "disabled"
+    assert set(meta["facility_types"]) == {"schools", "health", "pharmacies", "parks"}
+
+
+def test_status_lists_servers_database_and_models(client):
+    status = client.get("/api/status").json()
+    assert status["servers"]["pcbs"] == "ok" and status["servers"]["osm"] == "disabled"
+    assert status["database"] == "ok" or status["database"].startswith("error: ")   # works without PostGIS too
+    assert status["model"] and status["fallback_model"]
+
+
+def test_session_header_is_required(client):
+    assert client.get("/api/state").status_code == 422
+    assert client.get("/api/state", headers={"X-Session-Id": "bad id!"}).status_code == 400
+
+
+def test_point_area_and_separate_sessions(client, postgis):
+    state = client.post("/api/area/point", json={"lat": 31.9038, "lon": 35.2034, "radius_m": 300}, headers=A).json()
+    area = state["study_area"]
+    assert area["kind"] == "point" and area["radius_m"] == 300 and area["geometry"]["type"] == "Polygon"
+    assert area["bbox"][0] < 31.9038 < area["bbox"][2]
+    assert client.get("/api/state", headers=B).json()["study_area"] is None   # B has its own conversation
+    state = client.post("/api/area/radius", json={"radius_m": 800}, headers=A).json()
+    assert state["study_area"]["radius_m"] == 800 and state["default_radius_m"] == 800
+    assert client.post("/api/clear", headers=A).json()["study_area"] is None
+
+
+def test_polygon_must_be_a_polygon(client):
+    bad = client.post("/api/area/polygon", json={"geometry": {"type": "Point", "coordinates": [35.2, 31.9]}},
+                      headers=A)
+    assert bad.status_code == 400
+
+
+def test_answer_language_follows_the_question(client):
+    # (question, interface language, expected reply language)
+    for question, ui, expected in (("How many pharmacies?", "ar", "en"), ("كم عدد الصيدليات؟", "en", "ar"),
+                                   ("2026?", "ar", "ar"), ("2026?", "en", "en")):
+        state = client.post("/api/ask", json={"question": question, "language": ui}, headers=B).json()
+        assert state["messages"][-1]["content"] == MESSAGES[expected]["no_key"], question
+        assert state["messages"][-1]["language"] == expected
+        assert state["messages"][-2] == {"role": "user", "content": question}
+
+
+def test_report_needs_a_locality(client):
+    assert client.post("/api/report", json={"language": "en"}, headers=B).status_code == 400
+    assert client.get("/api/report", headers=B).status_code == 404
+
+
+def test_documents_endpoint(client):
+    out = client.get("/api/documents").json()
+    assert isinstance(out["documents"], list) and isinstance(out["index_report"], list)
+
+
+def test_report_html_in_both_languages():
+    square = {"type": "Polygon", "coordinates": [[[35.19, 31.89], [35.22, 31.89], [35.22, 31.92],
+                                                  [35.19, 31.92], [35.19, 31.89]]]}
+    r = {"name": "رام الله", "name_en": "Ramallah", "locality": {"governorate": "رام الله والبيرة"},
+         "boundary_source": "OpenStreetMap (Nominatim)", "boundary_approximate": False,
+         "population_series": [{"year": 2017, "population": 100, "data_type": "census",
+                                "source_title": "SAMPLE", "source_url": "https://example.org"},
+                               {"year": 2026, "population": 120, "data_type": "projection",
+                                "source_title": "SAMPLE", "source_url": "https://example.org"}],
+         "population_latest": {"year": 2026, "population": 120, "data_type": "projection"},
+         "population_change": {"from_year": 2017, "to_year": 2026, "percent": 20.0},
+         "facility_summary": [{"type": "health", "count": 1, "per_1000": 8.33}],
+         "gap_summary": {"distance_m": 1000, "gap_dunams": 10.0, "gap_percent": 5.0, "area_dunams": 200.0},
+         "gap_geojson": None, "served_geojson": square, "area_geojson": square,
+         "facilities": {"health": [{"name": "عيادة", "name_en": "Clinic", "lat": 31.9, "lon": 35.2,
+                                    "distance_m": 120}]},
+         "osm_available": True, "recommendations": [{"ar": "توصية", "en": "A recommendation"}]}
+    arabic, english = report_page.render_html(r, "ar"), report_page.render_html(r, "en")
+    assert 'dir="rtl"' in arabic and "تقرير التجمع: رام الله" in arabic and "توصية" in arabic
+    assert 'dir="ltr"' in english and "Locality report: Ramallah" in english and "Clinic" in english
+    assert "A recommendation" in english and "SAMPLE data" in english

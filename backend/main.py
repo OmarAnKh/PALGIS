@@ -1,0 +1,274 @@
+"""PalGIS Assistant API (FastAPI). The React app in frontend/ calls these endpoints.
+
+    uvicorn backend.main:app --port 8000          (Docker: started by scripts/start.py)
+    API documentation: http://localhost:8000/docs
+
+Each browser has its own conversation, found by the X-Session-Id header (backend/sessions.py).
+The endpoints are normal (not async) functions on purpose: FastAPI runs them in a thread
+pool, and the agent, the MCP calls and the database calls all wait (block) while they work.
+If the React app has been built (frontend/dist), it is served at / as well.
+"""
+import asyncio
+import csv
+import os
+from contextlib import asynccontextmanager
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from agent.agent import PalGISAgent
+from agent.mcp_hub import MCPHub, ServerUnavailable
+from agent.osm_data import DEFAULT_GAP_M, FACILITY_TYPES
+from agent.session import detect_language
+from agent.tools import build_local_tools
+from backend import report as report_page
+from backend.sessions import SESSION_ID, UserState, get_user, state_json
+from geo import db, helpers
+from geo.db import DatabaseUnavailable
+
+ROOT = Path(__file__).resolve().parent.parent
+PCBS_DATA = ROOT / "pcbs_server" / "data"
+INDEX_REPORT = ROOT / "docs_server" / "index_report.csv"
+FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST", ROOT / "frontend" / "dist"))
+Language = Literal["ar", "en"]
+
+
+# ------------------------------------------------------------------ start-up
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start the MCP servers once (they keep running) and stop them when the API stops."""
+    hub = await asyncio.to_thread(MCPHub)
+    app.state.hub, app.state.agent = hub, PalGISAgent(hub)
+    yield
+    await asyncio.to_thread(hub.close)
+
+
+app = FastAPI(title="PalGIS Assistant API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def always_fresh_page(request: Request, call_next):
+    """Tell the browser to check for a new version of the page every time, so a rebuilt app is
+    loaded (an old open page kept running old code). Files in /assets have their version in
+    their name, so they may be cached."""
+    response = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/assets/")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.exception_handler(DatabaseUnavailable)
+def database_down(_request: Request, error: DatabaseUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(error)})
+
+
+@app.exception_handler(ServerUnavailable)
+def server_down(_request: Request, error: ServerUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(error)})
+
+
+def current_user(x_session_id: str = Header(..., description="Random id the browser keeps")) -> UserState:
+    if not SESSION_ID.match(x_session_id):
+        raise HTTPException(400, "Bad X-Session-Id")
+    return get_user(x_session_id)
+
+
+# ------------------------------------------------------------------ request bodies
+class AskBody(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    language: Language = "ar"
+
+
+class LocalityBody(BaseModel):
+    pcbs_code: str
+
+
+class PointBody(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    radius_m: int | None = Field(default=None, ge=50, le=5000)
+
+
+class PolygonBody(BaseModel):
+    geometry: dict
+
+
+class RadiusBody(BaseModel):
+    radius_m: int = Field(ge=50, le=5000)
+
+
+class ReportBody(BaseModel):
+    language: Language = "ar"
+
+
+# ------------------------------------------------------------------ data for the app
+@lru_cache
+def localities() -> list[dict]:
+    with open(PCBS_DATA / "localities.csv", encoding="utf-8-sig") as f:
+        return [{**row, "lat": float(row["lat"]), "lon": float(row["lon"])} for row in csv.DictReader(f)]
+
+
+@lru_cache
+def sample_data_loaded() -> bool:
+    """True while any PCBS row is a SAMPLE row (the app then shows a warning banner)."""
+    for name in ("population.csv", "census_2017.csv", "enrolment.csv"):
+        with open(PCBS_DATA / name, encoding="utf-8-sig") as f:
+            if any("SAMPLE" in row.get("source_title", "") for row in csv.DictReader(f)):
+                return True
+    return any(loc["pcbs_code"].startswith("SAMPLE") for loc in localities())
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/status")
+def status(request: Request):
+    """Live status for the app's status dot (checked every 30 s): each MCP server ("ok",
+    "disabled" or an error), the PostGIS database, and the Groq models.
+    /api/health stays a plain "ok" because the Docker healthcheck uses it."""
+    try:
+        db.one("SELECT 1 AS ok")
+        database = "ok"
+    except DatabaseUnavailable as error:
+        database = f"error: {error}"
+    agent = request.app.state.agent
+    return {"servers": request.app.state.hub.status, "database": database,
+            "model": agent.model, "fallback_model": agent.fallback_model}
+
+
+@app.get("/api/meta")
+def meta(request: Request):
+    """Fixed information: localities, facility types, server status, models."""
+    agent = request.app.state.agent
+    return {"localities": [{k: loc[k] for k in ("pcbs_code", "name_ar", "name_en", "governorate", "lat", "lon")}
+                           for loc in localities()],
+            "facility_types": FACILITY_TYPES, "default_gap_m": DEFAULT_GAP_M,
+            "sample_data": sample_data_loaded(), "servers": request.app.state.hub.status,
+            "model": agent.model, "fallback_model": agent.fallback_model}
+
+
+@app.get("/api/state")
+def state(user: UserState = Depends(current_user)):
+    """The current conversation: study area, map/table/chart data and messages."""
+    return state_json(user)
+
+
+# ------------------------------------------------------------------ asking
+@app.post("/api/ask")
+def ask(body: AskBody, request: Request, user: UserState = Depends(current_user)):
+    """Ask the assistant one question. The answer is in the language the question is written in
+    (the interface language is used only if the question has no letters)."""
+    with user.lock:
+        S = user.session
+        S.language = detect_language(body.question, default=body.language)
+        result = request.app.state.agent.ask(S, body.question)
+        user.messages.append({"role": "user", "content": body.question})
+        user.messages.append({
+            "role": "assistant", "content": result["answer"], "notice": result["notice"],
+            "tool_log": result["tool_log"], "citations": result["view"].get("citations", []),
+            "seconds": result["seconds"], "language": S.language,
+            "has_report": any(e["tool"] == "get_population (2017-2026)" for e in result["tool_log"])})
+        return state_json(user)
+
+
+# ------------------------------------------------------------------ study area
+@app.post("/api/area/locality")
+def set_locality(body: LocalityBody, user: UserState = Depends(current_user)):
+    row = next((loc for loc in localities() if loc["pcbs_code"] == body.pcbs_code), None)
+    if row is None:
+        raise HTTPException(404, "Unknown locality")
+    with user.lock:
+        user.session.set_locality(row, helpers.get_locality_boundary(row))
+        user.session.view["layers"] = []
+        return state_json(user)
+
+
+@app.post("/api/area/point")
+def set_point(body: PointBody, user: UserState = Depends(current_user)):
+    with user.lock:
+        user.session.set_point(body.lat, body.lon, body.radius_m)
+        user.session.view["layers"] = []
+        return state_json(user)
+
+
+@app.post("/api/area/polygon")
+def set_polygon(body: PolygonBody, user: UserState = Depends(current_user)):
+    if body.geometry.get("type") not in ("Polygon", "MultiPolygon"):
+        raise HTTPException(400, "The drawn shape must be a polygon")
+    with user.lock:
+        user.session.set_polygon(body.geometry)
+        user.session.view["layers"] = []
+        return state_json(user)
+
+
+@app.post("/api/area/radius")
+def set_radius(body: RadiusBody, user: UserState = Depends(current_user)):
+    """Change the radius used around a clicked point (and redraw the current point's circle)."""
+    with user.lock:
+        S = user.session
+        S.default_radius_m = body.radius_m
+        if S.study_area and S.study_area["kind"] == "point":
+            S.set_point(*S.study_area["point"], radius_m=body.radius_m)
+        return state_json(user)
+
+
+@app.post("/api/clear")
+def clear(user: UserState = Depends(current_user)):
+    with user.lock:
+        user.session.clear()
+        user.messages.clear()
+        return state_json(user)
+
+
+# ------------------------------------------------------------------ report
+@app.post("/api/report")
+def build_report(body: ReportBody, request: Request, user: UserState = Depends(current_user)):
+    """Build the one-page report for the current locality (same as asking for a report)."""
+    with user.lock:
+        S = user.session
+        S.language = body.language
+        if not S.study_area or S.study_area["kind"] != "locality":
+            raise HTTPException(400, "Choose a locality first")
+        hub = request.app.state.hub
+        tool = {t.name: t for t in build_local_tools(hub, S)}["locality_report"]
+        hub.run(tool.ainvoke({}), timeout=180)
+        return state_json(user)
+
+
+@app.get("/api/report", response_class=HTMLResponse)
+def get_report(lang: Language = "ar", user: UserState = Depends(current_user)):
+    """The report page (HTML) in Arabic or English."""
+    if user.session.report is None:
+        raise HTTPException(404, "No report yet")
+    return report_page.render_html(user.session.report, lang)
+
+
+# ------------------------------------------------------------------ documents
+@app.get("/api/documents")
+def documents(request: Request):
+    """Indexed rules documents, and the indexing report (pages, passages, scanned pages)."""
+    docs = request.app.state.hub.call("docs", "list_documents")
+    index_report = []
+    if INDEX_REPORT.exists():
+        with open(INDEX_REPORT, encoding="utf-8") as f:
+            index_report = list(csv.DictReader(f))
+    return {"documents": docs.get("documents", []), "index_report": index_report}
+
+
+@app.get("/api/passage")
+def passage(doc_id: str, page: int, request: Request):
+    """Full text of one page of a document (to show where a citation comes from)."""
+    return request.app.state.hub.call("docs", "get_passage", {"doc_id": doc_id, "page": page})
+
+
+# ------------------------------------------------------------------ the React app
+# Registered last, so the /api routes above are matched first.
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

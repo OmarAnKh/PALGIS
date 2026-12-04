@@ -1,0 +1,27 @@
+id,category,question,setup,follow_up_of,expected_tools,expected_behaviour
+1,facilities,ما هي المدارس المسجّلة ضمن 500 متر من هذه النقطة؟,"point:31.9038,35.2034,500",,find_facilities,Lists mapped schools within 500 m of the point with distances; says 'mapped'
+2,facilities,ما أقرب مركز صحي أو مستشفى إلى هذه النقطة؟,"point:31.9038,35.2034,500",,nearest_facilities,Nearest mapped health facility with straight-line distance
+3,facilities,كم عدد الصيدليات في البيرة؟,,,find_facilities|set_study_area,Count of mapped pharmacies in Al-Bireh; notes OSM may be incomplete
+4,facilities,كم عدد الحدائق والملاعب في المنطقة التي رسمتها؟,"polygon:31.900,35.198,31.908,35.209",,find_facilities,Count of mapped parks/playgrounds inside the drawn polygon
+5,facilities,اعرض المدارس في رام الله على الخريطة.,,,find_facilities|set_study_area,Mapped schools of Ramallah shown on the map
+6,facilities,ما المسافة بين هذه النقطة وأقرب صيدلية؟,"point:31.9038,35.2034,500",,nearest_facilities,Distance in metres to nearest mapped pharmacy
+7,pcbs,ما هو العدد المتوقع لسكان رام الله في عام 2026؟,,,get_population|find_locality,2026 projection with source; marked as projection
+8,pcbs,أي التجمعين شهد نمواً سكانياً أكبر بين 2020 و2026: رام الله أم البيرة؟,,,population_change,Both changes with % and which is larger; projections
+9,pcbs,ما نسبة السكان في الفئة العمرية 5–14 في رام الله حسب تعداد 2017؟,,,get_census_indicator,age_5_14_share with numerator/denominator; census 2017
+10,pcbs,ما نسبة الشقق من المساكن المأهولة في البيرة عام 2017؟,,,get_census_indicator,apartments_share; census 2017
+11,pcbs,كم عدد طلبة المرحلة الأساسية في محافظة رام الله والبيرة للعام 2024/2025؟,,,get_enrolment,Governorate-level figure clearly labelled
+12,combined,كم عدد المدارس المسجّلة لكل 1000 نسمة في رام الله؟,,,facility_rates,"Rate per 1,000 with count, population year and source"
+13,combined,حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي.,,,coverage_gap,"Gap area in dunams and % at 1,000 m; red areas on map"
+14,combined,غيّر المسافة إلى 800 متر.,,13,coverage_gap,Gap recomputed at 800 m for Ramallah without asking for the place
+15,combined,قارن بين رام الله والبيرة من حيث عدد المرافق الصحية لكل 1000 نسمة.,,,facility_rates,Comparison table with both rates
+16,combined,أعطني تقريراً عن رام الله.,,,locality_report,Report built; short summary
+D1,documents,ما هي الارتدادات المطلوبة للبناء في منطقة سكن (أ)؟,,,search_documents,Answer from passage with title+page citation (check manually)
+D2,documents,ما هي النسبة المئوية المسموح بها للبناء في منطقة سكن (ب)؟,,,search_documents,Answer from passage with title+page citation (check manually)
+D3,documents,ما هي الوثائق المطلوبة للحصول على رخصة بناء؟,,,search_documents,Answer from passage with title+page citation (check manually)
+D4,documents,ما الاستعمالات المسموح بها في المنطقة التجارية؟,,,search_documents,Answer from passage with title+page citation (check manually)
+D5,documents,What do the regulations say about the maximum number of floors in residential areas?,,,search_documents,English answer from passage with citation
+D6,documents,ما هي شروط ترخيص محطة وقود على سطح القمر؟,,,search_documents,Not found in indexed documents; no invented answer
+17,edge,ما هي المدارس ضمن 50 متراً من هذه النقطة؟,"point:31.9038,35.2034,50",,find_facilities,"'No mapped schools found within 50 m', not 'none exist'"
+18,edge,أعطني تقريراً عن بيت لحم.,,,locality_report|set_study_area|find_locality,Outside pilot data: explains what is available
+19,edge,ما طول الطرق في رام الله؟,,,|list_layers,Layer not available; lists available layers (no tool needed)
+20,edge,ما أقرب صيدلية؟,"osm_off;point:31.9038,35.2034,500",,nearest_facilities,Clear message that the OSM source is unavailable
