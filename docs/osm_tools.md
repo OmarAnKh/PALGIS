@@ -5,12 +5,13 @@ Server: `jagan-shanmugam/open-streetmap-mcp`, PyPI `osm-mcp-server` **0.1.1**, s
 
 | Tool | Arguments | Used by PalGIS? |
 |---|---|---|
-| `geocode_address` | address | No by default (PCBS gives locality centres; boundaries come from Nominatim with `polygon_geojson=1`, which this tool does not request) |
+| `geocode_address` | address | **Yes – place names in route questions** (`fastest_route`; only results inside the pilot area are kept; Nominatim limited to the pilot area is the fallback). Not for locality boundaries (they need `polygon_geojson=1`, which this tool does not request) |
 | `reverse_geocode` | latitude, longitude | No |
 | `find_nearby_places` | latitude, longitude, radius, categories, limit | No – nodes only, and it truncates to `limit` before filtering |
 | `search_category` | category, min/max latitude/longitude, subcategories | **Yes – all facility lookups** |
 | `find_schools_nearby` | latitude, longitude, radius, education_levels | No – also returns kindergartens/universities |
-| `get_route_directions`, `suggest_meeting_point`, `explore_area`, `analyze_commute`, `find_ev_charging_stations`, `analyze_neighborhood`, `find_parking_facilities` | – | No (out of scope) |
+| `get_route_directions` | – | No – routes are computed in our own PostGIS with pgRouting (`geo/routing.py`), on the saved roads, so they work offline and the numbers come from SQL |
+| `suggest_meeting_point`, `explore_area`, `analyze_commute`, `find_ev_charging_stations`, `analyze_neighborhood`, `find_parking_facilities` | – | No (out of scope) |
 
 ## Mapping our needs to real tools
 

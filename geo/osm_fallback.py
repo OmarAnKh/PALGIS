@@ -33,13 +33,13 @@ FACILITY_TAGS = {
 }
 
 
-def run_query(query: str) -> list[dict]:
+def run_query(query: str, timeout=TIMEOUT_S) -> list[dict]:
     """Run an Overpass query on the first server that answers. The server that worked is
     tried first next time. Raises requests.RequestException if every server fails."""
     problems = []
     for url in list(SERVERS):
         try:
-            r = requests.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_S)
+            r = requests.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT}, timeout=timeout)
             r.raise_for_status()
             elements = r.json()["elements"]      # a busy server may send an HTML page instead of JSON
         except (requests.RequestException, ValueError, KeyError) as e:
@@ -71,4 +71,49 @@ def fetch_facilities(facility_type: str, bbox: tuple) -> list[dict]:
             facility["bounds"] = [bounds["minlat"], bounds["minlon"], bounds["maxlat"], bounds["maxlon"]] \
                 if bounds else None
         out.append(facility)
+    return out
+
+
+# ------------------------------------------------------------------ buildings and roads
+# Road classes we keep (OSM key "highway"); footpaths, tracks and steps are left out.
+ROAD_CLASSES = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
+                "residential", "living_street", "service")
+BIG_TIMEOUT_S = (5, 90)   # buildings of a whole town can be several MB
+
+
+def _line(el: dict) -> list:
+    """The [lon, lat] points of a way downloaded with `out geom`."""
+    return [[p["lon"], p["lat"]] for p in el.get("geometry", [])]
+
+
+def fetch_buildings(bbox: tuple) -> list[dict]:
+    """Building footprints (closed ways tagged building=*) inside bbox, as GeoJSON polygons.
+    Buildings drawn as multipolygon relations (rare here) are left out to keep this simple."""
+    b = ",".join(f"{v:.6f}" for v in bbox)
+    out = []
+    for el in run_query(f'[out:json][timeout:80];way["building"]({b});out geom tags;', BIG_TIMEOUT_S):
+        ring = _line(el)
+        if len(ring) < 4 or ring[0] != ring[-1]:
+            continue          # not a closed outline
+        tags = el.get("tags", {})
+        out.append({"osm_id": f'way/{el["id"]}', "building": tags.get("building", "yes"),
+                    "levels": tags.get("building:levels", ""),
+                    "geometry": {"type": "Polygon", "coordinates": [ring]}})
+    return out
+
+
+def fetch_roads(bbox: tuple) -> list[dict]:
+    """Road centre lines (ways tagged highway=<one of ROAD_CLASSES>) inside bbox, as GeoJSON lines."""
+    b = ",".join(f"{v:.6f}" for v in bbox)
+    classes = "|".join(ROAD_CLASSES)
+    out = []
+    for el in run_query(f'[out:json][timeout:80];way["highway"~"^({classes})$"]({b});out geom tags;',
+                        BIG_TIMEOUT_S):
+        line = _line(el)
+        if len(line) < 2:
+            continue
+        tags = el.get("tags", {})
+        out.append({"osm_id": f'way/{el["id"]}', "highway": tags.get("highway", ""),
+                    "name": tags.get("name:ar") or tags.get("name", ""), "name_en": tags.get("name:en", ""),
+                    "geometry": {"type": "LineString", "coordinates": line}})
     return out

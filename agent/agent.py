@@ -143,17 +143,18 @@ class PalGISAgent:
                 answer, model, notice = msg["rate_limit_final"], self.model, ""
             except Exception as e:  # noqa: BLE001 - the app must not crash
                 answer, model, notice = msg["error"].format(error=f"{type(e).__name__}: {str(e)[:200]}"), self.model, ""
-        if "layers" not in S.view and previous_layers:
+        new_map = "layers" in S.view   # did THIS answer draw the map? (else the old map stays on screen)
+        if not new_map and previous_layers:
             S.view["layers"] = previous_layers  # keep the last map for follow-up questions
         if S.view.get("citations"):
             S.view["citations"] = cited_passages(answer, S.view["citations"])
         S.history.append((question, answer))
-        return {"answer": answer, "notice": notice, "model": model, "seconds": round(time.time() - started, 1),
+        return {"answer": answer, "notice": notice, "new_map": new_map, "model": model, "seconds": round(time.time() - started, 1),
                 "tool_log": S.log.entries[n_log:], "llm_tools": called, "view": S.view}
 
 
 def record_pcbs(S: Session, tool: str, result) -> None:
-    """Put PCBS figures in a table (and a chart for population change) for the app.
+    """Put PCBS figures in a table (and a chart and map layer for population change) for the app.
     Rows use fixed keys; the frontend shows the column names in Arabic or English."""
     if not isinstance(result, dict) or result.get("status") != "ok":
         return
@@ -169,6 +170,11 @@ def record_pcbs(S: Session, tool: str, result) -> None:
         S.view["chart"] = {"kind": "population_change", "year": result["year"],
                            "rows": [{"pcbs_code": r["pcbs_code"], "locality": r["locality"],
                                      "percent": r["percent_change"]} for r in ok]}
+        # and on the map: one circle per locality centre, labelled with its change
+        S.view.setdefault("layers", []).append({"kind": "population_change", "year": result["year"], "features": [
+            {"pcbs_code": r["pcbs_code"], "name": r["locality"], "name_en": r.get("locality_en", ""),
+             "lat": r["lat"], "lon": r["lon"], "percent": r["percent_change"], "change": r["absolute_change"]}
+            for r in ok if "lat" in r]})
     elif "value" in result:
         rows.append({"indicator": tool, "pcbs_code": result.get("pcbs_code", ""),
                      "locality": result.get("locality") or result.get("governorate", ""),

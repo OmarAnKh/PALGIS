@@ -41,6 +41,9 @@ def apply_setup(S: Session, setup: str) -> None:
         elif kind == "polygon":
             min_lat, min_lon, max_lat, max_lon = map(float, value.split(","))
             S.set_polygon(box(min_lon, min_lat, max_lon, max_lat))
+        elif kind == "route":   # route:start_lat,start_lon,end_lat,end_lon (points A and B set on the map)
+            a_lat, a_lon, b_lat, b_lon = map(float, value.split(","))
+            S.route_points = {"start": (a_lat, a_lon), "end": (b_lat, b_lon)}
 
 
 def main():
@@ -77,7 +80,8 @@ def main():
                         "expected_tools": r["expected_tools"], "tools_called": "|".join(called),
                         "expected_tool_used": "yes" if tool_ok else "no", "model": out["model"],
                         "duration_s": round(time.time() - started, 1), "answer": out["answer"],
-                        "expected_behaviour": r["expected_behaviour"], "numbers_correct": "", "notes": ""})
+                        "expected_behaviour": r["expected_behaviour"],
+                        "qgis_expected": r.get("qgis_expected", ""), "numbers_correct": "", "notes": ""})
         print(f"    tools: {called} -> {'OK' if tool_ok else 'CHECK'} ({results[-1]['duration_s']} s)")
         time.sleep(PAUSE_S)
 
@@ -86,7 +90,7 @@ def main():
         w.writeheader()
         w.writerows(results)
     ok = sum(r["expected_tool_used"] == "yes" for r in results)
-    print(f"\nCorrect tool: {ok}/{len(results)} (target: 21/26). Saved {RESULTS}")
+    print(f"\nCorrect tool: {ok}/{len(results)} (target: at least 80%). Saved {RESULTS}")
 
 
 if __name__ == "__main__":

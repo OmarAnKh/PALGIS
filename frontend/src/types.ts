@@ -60,7 +60,33 @@ export type Layer =
   | { kind: 'area' }
   | { kind: 'point'; lat: number; lon: number }
   | { kind: 'served' | 'gap'; geojson: GeoJsonObject | null }
+  | { kind: 'buildings' | 'roads' | 'buffer'; geojson: GeoJsonObject | null }
+  | { kind: 'population_change'; year: string; features: PopulationChangePoint[] }
   | { kind: 'facilities'; facility_type: FacilityType; features: Facility[] }
+  | { kind: 'route'; geojson: GeoJsonObject | null; start: RoutePlace; end: RoutePlace }
+
+/** One end of a route: where it starts or ends (name is '' for a point set on the map). */
+export interface RoutePlace {
+  lat: number
+  lon: number
+  name: string
+}
+
+/** Route start (A) and end (B) set on the map, each [lat, lon]. */
+export interface RoutePoints {
+  start?: [number, number]
+  end?: [number, number]
+}
+
+export interface PopulationChangePoint {
+  pcbs_code: string
+  name: string
+  name_en: string
+  lat: number
+  lon: number
+  percent: number
+  change: number
+}
 
 export interface AreaNames {
   name_ar: string
@@ -91,6 +117,9 @@ export type Table =
   | { kind: 'gap'; facility_type: FacilityType; distance_m: number; area: AreaNames;
       rows: { indicator: string; value: number }[] }
   | { kind: 'rates'; rows: RateRow[] }
+  | { kind: 'built_up'; area: AreaNames; rows: { indicator: string; value: number | null; road_class?: string }[] }
+  | { kind: 'route'; distance_km: number; minutes: number; from: AreaNames; to: AreaNames;
+      rows: { name: string; name_en: string; km: number }[] }
 
 export type Chart =
   | { kind: 'population'; area: AreaNames; rows: { year: number; population: number }[] }
@@ -138,6 +167,7 @@ export interface Message {
   citations?: Citation[]
   seconds?: number
   has_report?: boolean
+  report_id?: number   // this answer's report: GET /api/report/answer/{report_id}
   language?: Lang
 }
 
@@ -155,6 +185,7 @@ export interface AppState {
   messages: Message[]
   has_report: boolean
   default_radius_m: number
+  route_points?: RoutePoints
 }
 
 export interface DocumentInfo {

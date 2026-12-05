@@ -6,9 +6,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, errorMessage } from '../api'
 import { useI18n } from '../i18n'
-import type { AppState } from '../types'
+import type { AppState, RoutePoints } from '../types'
 
-export type Busy = null | 'ask' | 'area' | 'report'
+export type Busy = null | 'ask' | 'area' | 'route' | 'report'
 
 export function useConversation() {
   const { t, lang } = useI18n()
@@ -48,6 +48,8 @@ export function useConversation() {
     setPoint: (lat: number, lon: number) => run('area', () => api.setPoint(lat, lon)),
     setPolygon: (geometry: object) => run('area', () => api.setPolygon(geometry)),
     setRadius: (radiusM: number) => run('area', () => api.setRadius(radiusM)),
+    /** Remember the route's start (A) and end (B) set on the map (the study area does not change). */
+    setRoutePoints: (points: RoutePoints) => run('route', () => api.setRoutePoints(points)),
     clear: () => run('area', api.clear),
     /** Build the one-page report; it needs a locality as the study area. */
     buildReport: async (): Promise<boolean> => {

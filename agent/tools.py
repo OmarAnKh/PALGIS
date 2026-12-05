@@ -16,11 +16,11 @@ from typing import Literal
 
 from langchain_core.tools import tool
 
-from agent import osm_data
+from agent import built_data, osm_data
 from agent.mcp_hub import MCPHub, ServerUnavailable
 from agent.osm_data import DEFAULT_GAP_M
 from agent.session import Session
-from geo import helpers
+from geo import db, helpers, routing
 
 FacilityType = Literal["schools", "health", "pharmacies", "parks"]
 FETCH_MARGIN_M = 2000   # fetch facilities this far around the study area (edge effects, gaps)
@@ -32,6 +32,12 @@ def osm_note(source: str) -> str:
     downloaded = day.group(0) if day else date.today().isoformat()   # no date = downloaded just now
     return (f"Mapped facilities from OpenStreetMap (may be incomplete), downloaded {downloaded}. "
             f"© OpenStreetMap contributors")
+ROUTE_CANDIDATES = 15  # nearest facilities (straight line) compared by driving time
+ROUTE_NOTE = ("Fastest DRIVING route on mapped OpenStreetMap roads (may be incomplete). The time is an ESTIMATE "
+              "from typical speeds per road class: no traffic, traffic lights or checkpoints, and one-way streets "
+              "are not considered.")
+ROUTING_DOWN = {"status": "source_unavailable", "source": "pgRouting (PostGIS)",
+                "message": "حساب المسارات غير متاح حالياً / Route finding is not available right now"}
 OSM_DOWN = {"status": "source_unavailable", "source": "OpenStreetMap (OSM MCP server)",
             "message": "مصدر OpenStreetMap غير متاح حالياً / The OSM source is unavailable right now"}
 
@@ -109,7 +115,7 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
         return facilities
 
     async def latest_population(code: str):
-        for year in range(2026, 2016, -1):
+        for year in range(2026, 2016, -1):   # newest year that has data (now 2021)
             res = await logged_call("pcbs", "get_population", {"pcbs_code": code, "year": year})
             if res.get("status") == "ok":
                 return res
@@ -234,6 +240,264 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                       "boundary_is_approximate": area["approximate"], "note": osm_note(osm["source"])})
 
     @tool
+    async def built_up(include: Literal["both", "buildings", "roads"] = "both") -> str:
+        """Mapped buildings and roads in the current study area (OpenStreetMap): number of buildings,
+        building footprint in dunams and as % of the area, road length in km (total and per road class).
+        Draws them on the map. Use for «كم عدد المباني في هذه المنطقة؟», «ما طول الطرق؟», «نسبة البناء».
+        include: both | buildings | roads."""
+        if not S.study_area:
+            return dumps(need_area())
+        if hub.status.get("osm") == "disabled":
+            return dumps(OSM_DOWN)
+        area = S.study_area
+        bbox = osm_data.bbox_of(area["geometry"])
+        keys, sources = {}, {}
+        for kind in built_data.KINDS:
+            if include != "both" and kind != include:
+                continue
+            started = time.time()
+            try:
+                keys[kind], sources[kind] = await built_data.get_features(kind, bbox)
+            except ServerUnavailable as e:
+                log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]},
+                    {"status": "error", "message": str(e)[:200]}, started)
+                return dumps(OSM_DOWN)
+            log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]}, {"source": sources[kind]}, started)
+        started = time.time()
+        stats = await asyncio.to_thread(helpers.built_up, area["geometry"], keys.get("buildings"), keys.get("roads"))
+        log("helpers", "built_up", {"include": include},
+            {k: stats[k] for k in ("building_count", "footprint_dunams", "coverage_percent", "road_km")}, started)
+        add_layer("area")
+        if "buildings" in keys:
+            add_layer("buildings", geojson=stats["buildings_map"])
+        if "roads" in keys:
+            add_layer("roads", geojson=stats["roads_map"])
+        rows = [{"indicator": "area_dunams", "value": stats["area_dunams"]}]
+        if "buildings" in keys:
+            rows += [{"indicator": "building_count", "value": stats["building_count"]},
+                     {"indicator": "footprint_dunams", "value": stats["footprint_dunams"]},
+                     {"indicator": "coverage_percent", "value": stats["coverage_percent"]}]
+        if "roads" in keys:
+            rows += [{"indicator": "road_km", "value": stats["road_km"]}]
+            rows += [{"indicator": "road_class", "road_class": c, "value": km}
+                     for c, km in stats["road_km_by_class"].items()]
+        S.view["table"] = {"kind": "built_up", "area": area_names(area), "rows": rows}
+        reply = {"status": "ok", "study_area": S.area_name(), "area_dunams": stats["area_dunams"],
+                 "boundary_is_approximate": area["approximate"],
+                 "note": osm_note(" ".join(sources.values())).replace("Mapped facilities", "Mapped buildings/roads")}
+        if "buildings" in keys:
+            reply.update({k: stats[k] for k in ("building_count", "footprint_dunams", "coverage_percent")})
+            if stats["buildings_on_map"] < stats["building_count"]:
+                reply["map_note"] = f"Only {stats['buildings_on_map']} buildings are drawn on the map (all are counted)."
+        if "roads" in keys:
+            reply.update({"road_km": stats["road_km"], "road_km_by_class": stats["road_km_by_class"]})
+        return dumps(reply)
+
+    @tool
+    async def buildings_near_road(distance_m: int = 100, road_name: str | None = None) -> str:
+        """Mapped buildings within distance_m metres of a road, shown on the map with the road and its buffer.
+        The road: road_name (e.g. «شارع الإرسال» / "Al-Irsal Street") inside the study area, or, if no name
+        is given, the mapped road nearest to the point the user clicked.
+        Example: «اعرض المباني ضمن 100 متر من هذا الشارع»."""
+        if not S.study_area:
+            return dumps(need_area())
+        if hub.status.get("osm") == "disabled":
+            return dumps(OSM_DOWN)
+        area = S.study_area
+        if not road_name and area["kind"] != "point":
+            return dumps({"status": "need_road", "instruction": "Ask the user to click on the road on the map "
+                                                                 "or to give the road's name."})
+        # where to look: around a clicked point (1 km), otherwise the study area
+        clip = helpers.circle(*area["point"], 1000) if area["kind"] == "point" else area["geometry"]
+        bbox = osm_data.bbox_of(clip, distance_m)
+        keys = {}
+        for kind in built_data.KINDS:
+            started = time.time()
+            try:
+                keys[kind], source = await built_data.get_features(kind, bbox)
+            except ServerUnavailable as e:
+                log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]},
+                    {"status": "error", "message": str(e)[:200]}, started)
+                return dumps(OSM_DOWN)
+            log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]}, {"source": source}, started)
+        road = None
+        if not road_name:
+            road = await asyncio.to_thread(helpers.nearest_road, area["point"], keys["roads"])
+            if not road:
+                return dumps({"status": "no_road", "message": "No mapped road within 300 m of the clicked point.",
+                              "note": osm_note(source)})
+        started = time.time()
+        out = await asyncio.to_thread(helpers.buildings_near_road, clip, keys["roads"], keys["buildings"], distance_m,
+                                      road_name, road["osm_id"] if road else None)
+        log("helpers", "buildings_near_road", {"road": road_name or road["osm_id"], "distance_m": distance_m},
+            {k: out[k] for k in ("road_found", "road_km", "building_count", "footprint_dunams")}, started)
+        if not out["road_found"]:
+            return dumps({"status": "no_road", "message": f"No mapped road named '{road_name}' in the study area.",
+                          "instruction": "Ask the user to check the name or click on the road.",
+                          "note": osm_note(source)})
+        add_layer("area")
+        add_layer("buffer", geojson=out["buffer_map"])
+        add_layer("buildings", geojson=out["buildings_map"])
+        add_layer("roads", geojson=out["road_map"])
+        names = {"name_ar": (road or {}).get("name") or road_name or "", "name_en": (road or {}).get("name_en") or ""}
+        S.view["table"] = {"kind": "built_up", "area": names, "rows": [
+            {"indicator": "road_selected_km", "value": out["road_km"]},
+            {"indicator": "buffer_m", "value": distance_m},
+            {"indicator": "building_count", "value": out["building_count"]},
+            {"indicator": "footprint_dunams", "value": out["footprint_dunams"]}]}
+        reply = {"status": "ok", "road": road_name or (road["name"] or road["name_en"] or "(unnamed road)"),
+                 "road_class": road["highway"] if road else None,
+                 "road_distance_from_click_m": road["distance_m"] if road else None,
+                 "road_length_used_km": out["road_km"], "distance_m": distance_m,
+                 "building_count": out["building_count"], "footprint_dunams": out["footprint_dunams"],
+                 "note": osm_note(source).replace("Mapped facilities", "Mapped buildings/roads")}
+        if area["kind"] == "point":
+            reply["road_part_used"] = "within 1 km of the clicked point"
+        return dumps(reply)
+
+    async def place_point(place: str) -> dict | None:
+        """A place name inside the pilot area -> {"lat", "lon", "name"}, or None if not found.
+        The OSM MCP server's geocode_address first; Nominatim limited to the pilot area if that finds nothing."""
+        started = time.time()
+        try:
+            hits = await hub.acall("osm", "geocode_address", {"address": place})
+            hits = hits if isinstance(hits, list) else hits.get("results", []) if isinstance(hits, dict) else []
+        except ServerUnavailable as e:
+            hits = []
+            log("osm", "geocode_address", {"address": place}, {"status": "error", "message": str(e)[:200]}, started)
+        for hit in hits:
+            lat, lon = float(hit.get("lat", 0)), float(hit.get("lon", 0))
+            if routing.in_pilot_box(lat, lon):
+                found = {"lat": lat, "lon": lon, "name": hit.get("name") or place}
+                log("osm", "geocode_address", {"address": place}, found, started)
+                return found
+        if hits:
+            log("osm", "geocode_address", {"address": place}, {"status": "outside_pilot_area", "count": len(hits)},
+                started)
+        started = time.time()
+        try:
+            found = await asyncio.to_thread(helpers.geocode, place, routing.PILOT_BOX)
+        except Exception as e:   # no internet: just "not found"
+            found = None
+            log("helpers", "geocode (Nominatim)", {"place": place}, {"status": "error", "message": str(e)[:200]},
+                started)
+            return None
+        log("helpers", "geocode (Nominatim)", {"place": place}, found or {"status": "not_found"}, started)
+        return found
+
+    @tool
+    async def fastest_route(to_place: str | None = None, from_place: str | None = None,
+                            to_facility_type: FacilityType | None = None) -> str:
+        """Fastest DRIVING route on the mapped roads, drawn on the map: distance (km), ESTIMATED time
+        (minutes) and the streets in order. Start: from_place (a place name, e.g. «دوار المنارة»), else the
+        start point A the user set on the map, else the clicked point. End: to_place (a place name), else the
+        end point B set on the map; OR to_facility_type = the nearest facility of that type BY DRIVING TIME.
+        Place names: write them IN ARABIC (OpenStreetMap names here are Arabic), e.g. "Ramallah Governmental
+        Hospital" -> «مستشفى رام الله الحكومي».
+        Examples: «ما أسرع طريق من دوار المنارة إلى بلدية البيرة؟» (from_place, to_place);
+        «أقرب مركز صحي بالسيارة من هذه النقطة» (to_facility_type="health")."""
+        try:
+            ok = await asyncio.to_thread(db.has_pgrouting)
+        except db.DatabaseUnavailable:
+            ok = False
+        if not ok:
+            return dumps(ROUTING_DOWN)
+        if hub.status.get("osm") == "disabled":
+            return dumps(OSM_DOWN)
+        # ---- start point
+        if from_place:
+            start = await place_point(from_place)
+            if not start:
+                return dumps({"status": "place_not_found", "place": from_place,
+                              "instruction": "If the name was not in Arabic, call fastest_route once more with its "
+                                             "Arabic name. Otherwise say the place was not found in the pilot "
+                                             "area and ask the user to set "
+                                             "the start point A on the map with the route button."})
+        elif S.route_points.get("start"):
+            lat, lon = S.route_points["start"]
+            start = {"lat": lat, "lon": lon, "name": ""}
+        elif S.study_area and S.study_area["kind"] == "point":
+            lat, lon = S.study_area["point"]
+            start = {"lat": lat, "lon": lon, "name": ""}
+        else:
+            return dumps({"status": "need_start", "instruction": "Ask where the route starts: a place name, or set "
+                                                                 "point A on the map with the route button."})
+        # ---- end point(s)
+        candidates = []
+        if to_facility_type:
+            try:
+                near = await facilities_around(helpers.circle(start["lat"], start["lon"], 5000), to_facility_type,
+                                               margin_m=0)
+            except ServerUnavailable:
+                return dumps(OSM_DOWN)
+            candidates = helpers.nearest((start["lat"], start["lon"]), near, ROUTE_CANDIDATES)
+            if not candidates:
+                return dumps({"status": "ok", "message": f"No mapped {to_facility_type} within 5 km of the start.",
+                              "note": osm_note(osm["source"])})
+            ends = [{"lat": f["lat"], "lon": f["lon"], "name": f.get("name") or f.get("name_en") or "",
+                     "name_en": f.get("name_en", "")} for f in candidates]
+        elif to_place:
+            end = await place_point(to_place)
+            if not end:
+                return dumps({"status": "place_not_found", "place": to_place,
+                              "instruction": "If the name was not in Arabic, call fastest_route once more with its "
+                                             "Arabic name. Otherwise say the place was not found in the pilot "
+                                             "area and ask the user to set "
+                                             "the end point B on the map with the route button."})
+            ends = [end]
+        elif S.route_points.get("end"):
+            lat, lon = S.route_points["end"]
+            ends = [{"lat": lat, "lon": lon, "name": ""}]
+        else:
+            return dumps({"status": "need_end", "instruction": "Ask where the route ends: a place name, a facility "
+                                                               "type, or set point B on the map with the route button."})
+        # ---- roads around start and end, then the route (pgRouting)
+        everything = {"type": "MultiPoint", "coordinates": [[p["lon"], p["lat"]] for p in [start, *ends]]}
+        bbox = osm_data.bbox_of(everything, 2000)
+        started = time.time()
+        try:
+            roads_key, source = await built_data.get_features("roads", bbox)
+        except ServerUnavailable as e:
+            log("osm", "overpass roads", {"bbox": [round(v, 4) for v in bbox]},
+                {"status": "error", "message": str(e)[:200]}, started)
+            return dumps(OSM_DOWN)
+        log("osm", "overpass roads", {"bbox": [round(v, 4) for v in bbox]}, {"source": source}, started)
+        started = time.time()
+        route = await asyncio.to_thread(routing.fastest_route, roads_key, (start["lat"], start["lon"]),
+                                        [(p["lat"], p["lon"]) for p in ends])
+        log("pgrouting", "pgr_dijkstra (fastest_route)",
+            {"from": from_place or "map point", "to": to_place or to_facility_type or "map point B",
+             "destinations": len(ends)},
+            {k: route.get(k) for k in ("found", "reason", "distance_km", "minutes")}, started)
+        note = osm_note(source).replace("Mapped facilities", "Mapped roads") + " " + ROUTE_NOTE
+        if not route["found"]:
+            messages = {"start_far_from_road": f"The start is more than {routing.SNAP_MAX_M} m from a mapped road.",
+                        "end_far_from_road": f"The destination is more than {routing.SNAP_MAX_M} m from a mapped road.",
+                        "no_path": "No connected route was found on the mapped roads."}
+            return dumps({"status": "no_route", "message": messages[route["reason"]], "note": note})
+        end = ends[route["end_index"]]
+        straight = helpers.distance_m((start["lat"], start["lon"]), (end["lat"], end["lon"]))
+        add_layer("route", geojson=route["line"],
+                  start={"lat": start["lat"], "lon": start["lon"], "name": start["name"]},
+                  end={"lat": end["lat"], "lon": end["lon"], "name": end["name"]})
+        if to_facility_type:
+            add_layer("facilities", facility_type=to_facility_type, features=[candidates[route["end_index"]]])
+        S.view["table"] = {"kind": "route", "distance_km": route["distance_km"], "minutes": route["minutes"],
+                           "from": {"name_ar": start["name"], "name_en": start["name"]},
+                           "to": {"name_ar": end["name"], "name_en": end.get("name_en") or end["name"]},
+                           "rows": route["streets"]}
+        named = [st for st in route["streets"] if st["name"] or st["name_en"]]
+        return dumps({"status": "ok", "from": from_place or start["name"] or "point A / clicked point",
+                      "to": end["name"] or to_place or "point B",
+                      "to_facility_type": to_facility_type,
+                      "distance_km": route["distance_km"], "estimated_minutes": route["minutes"],
+                      "straight_line_km": round(straight / 1000, 2),
+                      "start_to_road_m": route["start_snap_m"], "end_to_road_m": route["end_snap_m"],
+                      "main_streets": [st["name"] or st["name_en"] for st in named if st["km"] >= 0.1][:8],
+                      "destinations_compared": len(ends) if to_facility_type else None,
+                      "note": note})
+
+    @tool
     async def facility_rates(localities: list[str], facility_types: list[FacilityType] | None = None) -> str:
         """Mapped facility counts per locality and facilities per 1,000 residents (latest PCBS
         population). Use for per-capita questions and to COMPARE localities,
@@ -299,7 +563,7 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
             if res.get("status") == "ok":
                 series.append({"year": year, "population": res["value"], "data_type": res["data_type"],
                                "source_title": res["source_title"], "source_url": res["source_url"]})
-        S.log.add(time.time(), "pcbs", "get_population (2017-2026)", {"pcbs_code": match["pcbs_code"]},
+        S.log.add(time.time(), "pcbs", "get_population (all years)", {"pcbs_code": match["pcbs_code"]},
                   {"count": len(series)})
         latest = series[-1] if series else None
         change = None
@@ -367,7 +631,8 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                   "text": " ".join(p["text"].split()[:180])} for p in res["passages"]]
         return dumps({"status": "ok", "passages": short})
 
-    return [set_study_area, find_facilities, nearest_facilities, coverage_gap, facility_rates,
+    return [set_study_area, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
+            fastest_route, facility_rates,
             locality_report, search_documents]
 
 

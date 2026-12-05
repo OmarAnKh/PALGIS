@@ -1,11 +1,4 @@
 pcbs_code,indicator,value,unit,source_title,source_url
-SAMPLE-RAM,pop_total,39000,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-RAM,age_5_9,3400,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-RAM,age_10_14,3200,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-RAM,housing_occupied_total,9800,housing units,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-RAM,housing_apartments,7900,housing units,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-BIR,pop_total,46000,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-BIR,age_5_9,4900,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-BIR,age_10_14,4600,persons,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-BIR,housing_occupied_total,10900,housing units,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
-SAMPLE-BIR,housing_apartments,7200,housing units,SAMPLE — replace with official PCBS figures,https://www.pcbs.gov.ps/
+رام الله والبيرة,pop_total,322193,persons,"PCBS – Population, Housing and Establishments Census 2017, Final Results – Detailed Report, Ramallah and Al-Bireh Governorate (Table 1 p. 43; Table 3 p. 49)",https://www.pcbs.gov.ps/Downloads/book2460.pdf
+رام الله والبيرة,age_5_9,37484,persons,"PCBS – Population, Housing and Establishments Census 2017, Final Results – Detailed Report, Ramallah and Al-Bireh Governorate (Table 1 p. 43; Table 3 p. 49)",https://www.pcbs.gov.ps/Downloads/book2460.pdf
+رام الله والبيرة,age_10_14,34719,persons,"PCBS – Population, Housing and Establishments Census 2017, Final Results – Detailed Report, Ramallah and Al-Bireh Governorate (Table 1 p. 43; Table 3 p. 49)",https://www.pcbs.gov.ps/Downloads/book2460.pdf

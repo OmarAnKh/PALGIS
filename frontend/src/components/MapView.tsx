@@ -1,11 +1,11 @@
-// The map (Leaflet): study area, served areas (green), coverage gaps (red), facility markers,
-// click to choose a point, drawing tools for an area, and a legend.
-import { useEffect, useRef } from 'react'
+// The map (Leaflet): study area, served areas (green), coverage gaps (red), buildings and roads, facility markers,
+// the fastest route (blue), click to choose a point, drawing tools for an area, a route button and a legend.
+import { useEffect, useRef, useState } from 'react'
 import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import type { Polygon } from 'leaflet'
 import '@geoman-io/leaflet-geoman-free'
 import { pick, subtypeName, TYPE_NAMES, useI18n } from '../i18n'
-import type { FacilityType, Layer, StudyArea } from '../types'
+import type { FacilityType, Layer, RoutePoints, StudyArea } from '../types'
 
 const RAMALLAH: [number, number] = [31.9038, 35.2034]
 export const TYPE_COLORS: Record<FacilityType, string> = {
@@ -30,12 +30,33 @@ interface Props {
   busy: boolean
   onPoint: (lat: number, lon: number) => void
   onPolygon: (geometry: object) => void
+  routePoints: RoutePoints
+  onRoutePoints: (points: RoutePoints) => void
+  onAskRoute: () => void
+  asking: boolean
 }
 
-export default function MapView({ studyArea, layers, shownTypes, version, busy, onPoint, onPolygon }: Props) {
+const ROUTE_COLOR = '#0b57d0'
+const START_COLOR = '#2e9e44'
+const END_COLOR = '#d62728'
+
+export default function MapView({ studyArea, layers, shownTypes, version, busy, onPoint, onPolygon,
+                                  routePoints, onRoutePoints, onAskRoute, asking }: Props) {
   const { t, lang } = useI18n()
+  // Route mode: while it is on, clicks set the route's start (A) and end (B) instead of the study area
+  const [routeMode, setRouteMode] = useState(false)
+  const route = layers.find((l) => l.kind === 'route')
+
+  function routeClick(lat: number, lon: number) {
+    if (!routePoints.start || routePoints.end) onRoutePoints({ start: [lat, lon] }) // first click (or start again)
+    else onRoutePoints({ start: routePoints.start, end: [lat, lon] })
+  }
   const served = layers.find((l) => l.kind === 'served')
   const gap = layers.find((l) => l.kind === 'gap')
+  const buildings = layers.find((l) => l.kind === 'buildings')
+  const roads = layers.find((l) => l.kind === 'roads')
+  const buffer = layers.find((l) => l.kind === 'buffer')
+  const growth = layers.find((l) => l.kind === 'population_change')
   const point = studyArea?.kind === 'point' ? studyArea.point
     : (layers.find((l) => l.kind === 'point') as { lat: number; lon: number } | undefined)
   const pointLatLon: [number, number] | null = !point ? null
@@ -58,6 +79,33 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
                 {pick(lang, studyArea.name, studyArea.name_en)}{studyArea.approximate ? t('approximateBoundary') : ''}
               </Tooltip>
             </GeoJSON>
+          )}
+          {buffer?.kind === 'buffer' && buffer.geojson && (
+            <GeoJSON key={`buffer-${version}`} data={buffer.geojson}
+                     style={{ color: '#7a3db8', weight: 2, dashArray: '6 4', fillOpacity: 0.08 }} />
+          )}
+          {buildings?.kind === 'buildings' && buildings.geojson && (
+            <GeoJSON key={`buildings-${version}`} data={buildings.geojson}
+                     style={{ color: '#6b5b4b', weight: 0.5, fillColor: '#a08c78', fillOpacity: 0.6 }} />
+          )}
+          {roads?.kind === 'roads' && roads.geojson && (
+            <GeoJSON key={`roads-${version}`} data={roads.geojson} style={{ color: '#e07b00', weight: 2 }} />
+          )}
+          {route?.kind === 'route' && route.geojson && (
+            <GeoJSON key={`route-${version}`} data={route.geojson}
+                     style={{ color: ROUTE_COLOR, weight: 6, opacity: 0.85 }} />
+          )}
+          {route?.kind === 'route' && (
+            <>
+              <RouteEnd lat={route.start.lat} lon={route.start.lon} color={START_COLOR} label="A" name={route.start.name} />
+              <RouteEnd lat={route.end.lat} lon={route.end.lon} color={END_COLOR} label="B" name={route.end.name} />
+            </>
+          )}
+          {routePoints.start && (
+            <RouteEnd lat={routePoints.start[0]} lon={routePoints.start[1]} color={START_COLOR} label="A" name="" />
+          )}
+          {routePoints.end && (
+            <RouteEnd lat={routePoints.end[0]} lon={routePoints.end[1]} color={END_COLOR} label="B" name="" />
           )}
           {served?.kind === 'served' && served.geojson && (
             <GeoJSON key={`served-${version}`} data={served.geojson}
@@ -82,6 +130,22 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
                 </Popup>
               </CircleMarker>
             )))}
+          {growth?.kind === 'population_change' && growth.features.map((f) => (
+            // circle size grows with the % change (PCBS figures, not measured on the map)
+            <CircleMarker key={`${version}-growth-${f.pcbs_code}`} center={[f.lat, f.lon]}
+                          radius={8 + Math.min(30, Math.abs(f.percent))} bubblingMouseEvents={false}
+                          pathOptions={{ color: '#fff', weight: 1.5, fillColor: '#7a3db8', fillOpacity: 0.7 }}>
+              <Tooltip permanent direction="top">
+                {pick(lang, f.name, f.name_en)}: {f.percent > 0 ? '+' : ''}{f.percent}%
+              </Tooltip>
+              <Popup>
+                <div dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+                  <b>{pick(lang, f.name, f.name_en)}</b><br />
+                  {t('growthPopup', { year: growth.year, p: f.percent, n: f.change.toLocaleString('en') })}
+                </div>
+              </Popup>
+            </CircleMarker>
+          ))}
           {pointLatLon && (
             <CircleMarker center={pointLatLon} radius={6} bubblingMouseEvents={false}
                           pathOptions={{ color: '#000', weight: 2, fillColor: '#ffd400', fillOpacity: 1 }}>
@@ -89,12 +153,50 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
             </CircleMarker>
           )}
           <ZoomToArea bbox={studyArea?.bbox} />
-          <ClickToChoosePoint onPoint={onPoint} />
+          <ClickToChoosePoint onPoint={routeMode ? routeClick : onPoint} />
           <DrawingTools onPolygon={onPolygon} lang={lang} />
         </MapContainer>
+        <RoutePanel on={routeMode} points={routePoints} asking={asking}
+                    onToggle={() => setRouteMode((on) => !on)}
+                    onAsk={onAskRoute} onClear={() => onRoutePoints({})} />
         <Legend />
         {busy && <div className="map-busy">{t('updatingArea')}</div>}
       </div>
+    </div>
+  )
+}
+
+/** A start (A) or end (B) of a route: a coloured dot with its letter. */
+function RouteEnd({ lat, lon, color, label, name }:
+  { lat: number; lon: number; color: string; label: string; name: string }) {
+  return (
+    <CircleMarker center={[lat, lon]} radius={9} bubblingMouseEvents={false}
+                  pathOptions={{ color: '#000', weight: 2, fillColor: color, fillOpacity: 1 }}>
+      <Tooltip permanent direction="top">{name ? `${label}: ${name}` : label}</Tooltip>
+    </CircleMarker>
+  )
+}
+
+/** The route button. When it is on, clicks on the map set A then B; then the user asks for the route. */
+function RoutePanel({ on, points, asking, onToggle, onAsk, onClear }: {
+  on: boolean; points: RoutePoints; asking: boolean
+  onToggle: () => void; onAsk: () => void; onClear: () => void
+}) {
+  const { t } = useI18n()
+  const ready = Boolean(points.start && points.end)
+  const hint = !points.start ? t('routeHintStart') : !points.end ? t('routeHintEnd') : t('routeHintReady')
+  return (
+    <div className="route-panel">
+      <button type="button" className={on ? 'primary' : ''} onClick={onToggle} aria-pressed={on}>
+        {on ? t('routeButtonOff') : t('routeButton')}
+      </button>
+      {on && <div className="small">{hint}</div>}
+      {(on || ready) && (
+        <div className="route-actions">
+          <button type="button" className="primary" disabled={!ready || asking} onClick={onAsk}>{t('routeAsk')}</button>
+          <button type="button" disabled={!points.start && !points.end} onClick={onClear}>{t('routeClear')}</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -152,14 +254,32 @@ function DrawingTools({ onPolygon, lang }: { onPolygon: (geometry: object) => vo
   return null
 }
 
+/** The map key: closed by default (it covers part of the map); a button opens and closes it. */
 function Legend() {
   const { t, lang } = useI18n()
+  const [open, setOpen] = useState(false)
+  if (!open) {
+    return (
+      <button type="button" className="legend legend-toggle" onClick={() => setOpen(true)} aria-expanded={false}>
+        {t('legendShow')}
+      </button>
+    )
+  }
   return (
     <div className="legend">
+      <button type="button" className="legend-close" onClick={() => setOpen(false)}
+              aria-label={t('legendHide')} aria-expanded>✕</button>
       <b>{t('legend')}</b>
       <div><span className="swatch outline" /> {t('legendArea')}</div>
       <div><span className="swatch served" /> {t('legendServed')}</div>
       <div><span className="swatch gap" /> {t('legendGap')}</div>
+      <div><span className="swatch buildings" /> {t('legendBuildings')}</div>
+      <div><span className="swatch roads" /> {t('legendRoads')}</div>
+      <div><span className="swatch buffer" /> {t('legendBuffer')}</div>
+      <div><span className="swatch route" /> {t('legendRoute')}</div>
+      <div>
+        <span className="dot dot-start" /> {t('legendRouteStart')} · <span className="dot dot-end" /> {t('legendRouteEnd')}
+      </div>
       <div className="legend-types">
         {(Object.keys(TYPE_COLORS) as FacilityType[]).map((type) => (
           <span key={type}><span className={`dot dot-${type}`} /> {TYPE_NAMES[lang][type]}</span>

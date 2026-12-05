@@ -10,7 +10,7 @@ interface Props {
   studyArea: StudyArea | null
   busy: boolean
   onAsk: (question: string) => void
-  onShowReport: () => void
+  onShowReport: (answerId: number | null) => void
 }
 
 export default function Chat({ messages, studyArea, busy, onAsk, onShowReport }: Props) {
@@ -68,14 +68,16 @@ export default function Chat({ messages, studyArea, busy, onAsk, onShowReport }:
   }
 }
 
-function AssistantMessage({ message, onShowReport }: { message: Message; onShowReport: () => void }) {
+function AssistantMessage({ message, onShowReport }: { message: Message; onShowReport: (answerId: number | null) => void }) {
   const { t } = useI18n()
   return (
     <div className="msg assistant">
       {message.notice && <div className="notice">{message.notice}</div>}
       <div className="answer" dir="auto"><Markdown>{message.content}</Markdown></div>
       {!!message.citations?.length && <Citations items={message.citations} />}
-      {message.has_report && <button className="link-button" onClick={onShowReport}>{t('showReport')}</button>}
+      {message.report_id != null && (
+        <button className="link-button" onClick={() => onShowReport(message.report_id ?? null)}>📄 {t('answerReport')}</button>
+      )}
       {!!message.tool_log?.length && <ToolLog entries={message.tool_log} seconds={message.seconds} />}
     </div>
   )

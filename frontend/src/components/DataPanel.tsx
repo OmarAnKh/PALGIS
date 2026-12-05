@@ -83,6 +83,32 @@ function describeTable(table: Table, t: Translate, lang: Lang): TableData {
       rows: table.rows,
     }
   }
+  if (table.kind === 'built_up') {
+    type Row = (Table & { kind: 'built_up' })['rows'][number]
+    return {
+      title: t('builtTitle', { area: pick(lang, table.area.name_ar, table.area.name_en) }),
+      columns: [
+        col<Row>('colIndicator', (r) => t(`built_${r.indicator}` as TextKey,
+          { c: r.road_class ? t(`road_${r.road_class}` as TextKey) : '' })),
+        col<Row>('colValue', (r) => r.value),
+      ],
+      rows: table.rows,
+    }
+  }
+  if (table.kind === 'route') {
+    type Row = (Table & { kind: 'route' })['rows'][number]
+    const place = (p: { name_ar: string; name_en: string }, letter: string) => pick(lang, p.name_ar, p.name_en) || letter
+    return {
+      title: `${t('routeTitle', { km: table.distance_km, min: table.minutes })} – `
+        + t('routeFromTo', { from: place(table.from, 'A'), to: place(table.to, 'B') }),
+      columns: [
+        col<Row>('colStep', (r) => table.rows.indexOf(r) + 1),
+        col<Row>('colStreet', (r) => pick(lang, r.name, r.name_en) || t('unnamedRoad')),
+        col<Row>('colKm', (r) => r.km),
+      ],
+      rows: table.rows,
+    }
+  }
   if (table.kind === 'rates') {
     type R = Table & { kind: 'rates' }
     type Row = R['rows'][number]

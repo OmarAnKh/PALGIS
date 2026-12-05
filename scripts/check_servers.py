@@ -93,7 +93,7 @@ def check_groq() -> bool:
         try:  # does it really support tool calling?
             r = client.chat.completions.create(
                 model=model, temperature=0, max_tokens=300,
-                messages=[{"role": "user", "content": "What is the population of Ramallah in 2026? Use the tool."}],
+                messages=[{"role": "user", "content": "What is the population of Ramallah in 2021? Use the tool."}],
                 tools=[{"type": "function", "function": {
                     "name": "get_population", "description": "Population of a locality",
                     "parameters": {"type": "object", "properties": {"name": {"type": "string"},

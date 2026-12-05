@@ -27,7 +27,7 @@ Troubleshooting
 
 Requires **Python 3.13** (the OSM MCP server needs ≥ 3.13), **Node.js 22+** (to build the React app)
 and the PostGIS database. The easiest way is
-to run only the database in Docker: `docker compose up -d db` (it listens on `localhost:5432`).
+to run only the database in Docker: `docker compose up -d db` (it listens on `localhost:5433`).
 `DATABASE_URL` in `.env` already points there.
 
 ```bash
@@ -45,7 +45,7 @@ Run tests with `pytest`. Run every other script with `python -m scripts.<name>` 
 
 ## C. Looking at the data in QGIS
 
-*Layer → Add Layer → Add PostGIS Layers → New*: host `localhost`, port `5432`, database `palgis`,
+*Layer → Add Layer → Add PostGIS Layers → New*: host `localhost`, port `5433`, database `palgis`,
 user `palgis`, password `palgis`. Add `boundaries` (locality polygons) and `facilities_latest`
 (mapped facilities). Use QGIS's *Measure line* tool to check distances from the app (ERD N3).
 

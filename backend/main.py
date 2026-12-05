@@ -9,9 +9,11 @@ pool, and the agent, the MCP calls and the database calls all wait (block) while
 If the React app has been built (frontend/dist), it is served at / as well.
 """
 import asyncio
+import copy
 import csv
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -26,8 +28,9 @@ from agent.mcp_hub import MCPHub, ServerUnavailable
 from agent.osm_data import DEFAULT_GAP_M, FACILITY_TYPES
 from agent.session import detect_language
 from agent.tools import build_local_tools
+from backend import answer_report
 from backend import report as report_page
-from backend.sessions import SESSION_ID, UserState, get_user, state_json
+from backend.sessions import SESSION_ID, UserState, area_json, get_user, state_json
 from geo import db, helpers
 from geo.db import DatabaseUnavailable
 
@@ -102,6 +105,12 @@ class RadiusBody(BaseModel):
     radius_m: int = Field(ge=50, le=5000)
 
 
+class RoutePointsBody(BaseModel):
+    """Start (A) and end (B) of a route, set on the map; null removes a point."""
+    start: tuple[float, float] | None = None   # (lat, lon)
+    end: tuple[float, float] | None = None
+
+
 class ReportBody(BaseModel):
     language: Language = "ar"
 
@@ -169,13 +178,38 @@ def ask(body: AskBody, request: Request, user: UserState = Depends(current_user)
         S = user.session
         S.language = detect_language(body.question, default=body.language)
         result = request.app.state.agent.ask(S, body.question)
+        report_id = save_snapshot(user, body.question, result)
         user.messages.append({"role": "user", "content": body.question})
         user.messages.append({
             "role": "assistant", "content": result["answer"], "notice": result["notice"],
             "tool_log": result["tool_log"], "citations": result["view"].get("citations", []),
             "seconds": result["seconds"], "language": S.language,
-            "has_report": any(e["tool"] == "get_population (2017-2026)" for e in result["tool_log"])})
+            "has_report": any(e["tool"] == "get_population (all years)" for e in result["tool_log"]),
+            "report_id": report_id})
         return state_json(user)
+
+
+MAX_ANSWER_REPORTS = 30   # older snapshots are dropped (their map layers can be large)
+
+
+def save_snapshot(user: UserState, question: str, result: dict) -> int:
+    """Keep a copy of this answer's result so its report can be made later (even after more questions).
+    Returns the snapshot's number, sent to the app with the message."""
+    S = user.session
+    built_report = any(e["tool"] == "get_population (all years)" for e in result["tool_log"])
+    snap = {"question": question, "answer": result["answer"], "language": S.language,
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "study_area": area_json(S.study_area), "view": copy.deepcopy(result["view"]),
+            "new_map": result.get("new_map", True),
+            "tool_log": list(result["tool_log"]),
+            "locality_report": copy.deepcopy(S.report) if built_report else None}
+    if not snap["new_map"]:
+        # the map on screen still shows an EARLIER answer: don't put it in this answer's report
+        snap["view"]["layers"] = []
+    user.answer_reports.append(snap)
+    if len(user.answer_reports) > MAX_ANSWER_REPORTS:
+        user.answer_reports[-MAX_ANSWER_REPORTS - 1] = None   # keep numbering, free the memory
+    return len(user.answer_reports) - 1
 
 
 # ------------------------------------------------------------------ study area
@@ -194,6 +228,7 @@ def set_locality(body: LocalityBody, user: UserState = Depends(current_user)):
 def set_point(body: PointBody, user: UserState = Depends(current_user)):
     with user.lock:
         user.session.set_point(body.lat, body.lon, body.radius_m)
+        user.session.route_points = {}   # a normal click starts a new question: forget old route points A/B
         user.session.view["layers"] = []
         return state_json(user)
 
@@ -219,11 +254,21 @@ def set_radius(body: RadiusBody, user: UserState = Depends(current_user)):
         return state_json(user)
 
 
+@app.post("/api/route/points")
+def set_route_points(body: RoutePointsBody, user: UserState = Depends(current_user)):
+    """Remember the route's start and end points (the study area does not change).
+    The fastest_route tool uses them when the question names no place."""
+    with user.lock:
+        user.session.route_points = {k: tuple(v) for k, v in (("start", body.start), ("end", body.end)) if v}
+        return state_json(user)
+
+
 @app.post("/api/clear")
 def clear(user: UserState = Depends(current_user)):
     with user.lock:
         user.session.clear()
         user.messages.clear()
+        user.answer_reports.clear()
         return state_json(user)
 
 
@@ -240,6 +285,15 @@ def build_report(body: ReportBody, request: Request, user: UserState = Depends(c
         tool = {t.name: t for t in build_local_tools(hub, S)}["locality_report"]
         hub.run(tool.ainvoke({}), timeout=180)
         return state_json(user)
+
+
+@app.get("/api/report/answer/{report_id}", response_class=HTMLResponse)
+def get_answer_report(report_id: int, lang: Language = "ar", user: UserState = Depends(current_user)):
+    """The report of ONE answer (its question, answer, map, table, chart and sources), in Arabic or English."""
+    snaps = user.answer_reports
+    if not 0 <= report_id < len(snaps) or snaps[report_id] is None:
+        raise HTTPException(404, "No report for this answer")
+    return answer_report.render_html(snaps[report_id], lang)
 
 
 @app.get("/api/report", response_class=HTMLResponse)

@@ -6,12 +6,17 @@ and stores the spatial data we fetch, so it can be opened in QGIS:
   osm_fetch           one row per OpenStreetMap request: facility type, bounding box, time
   facilities          the facilities returned by each request (points)
   facilities_latest   view: each facility once (from its most recent request)
+  feature_fetch       one row per buildings/roads download: kind, bounding box, time
+  buildings           OSM building footprints (polygons)
+  roads               OSM road centre lines (lines)
+  road_edges          the roads cut at every point into short pieces, with a travel time (for routing)
+  road_nodes          the ends of those pieces (junctions); routes start and end at the nearest one
 
 Connection: DATABASE_URL in .env (Docker sets it for you), e.g.
-    postgresql://palgis:palgis@localhost:5432/palgis
+    postgresql://palgis:palgis@localhost:5433/palgis   (from your computer; Docker uses db:5432)
 
     python -m geo.db                 check the database (PostGIS version, row counts)
-    python -m geo.db --clear-cache   delete cached boundaries and facilities (fetched again on next use)
+    python -m geo.db --clear-cache   delete cached boundaries, facilities, buildings, roads and the road network
 """
 import os
 import sys
@@ -21,7 +26,7 @@ from contextlib import contextmanager
 import psycopg
 from psycopg.rows import dict_row
 
-DEFAULT_URL = "postgresql://palgis:palgis@localhost:5432/palgis"
+DEFAULT_URL = "postgresql://palgis:palgis@localhost:5433/palgis"
 CONNECT_TIMEOUT_S = 5
 
 # Created on first connection (IF NOT EXISTS: safe to run every time).
@@ -62,6 +67,59 @@ CREATE OR REPLACE VIEW facilities_latest AS
 SELECT DISTINCT ON (f.facility_type, f.osm_id) f.*
 FROM facilities f JOIN osm_fetch o USING (fetch_key)
 ORDER BY f.facility_type, f.osm_id, o.fetched_at DESC;
+
+CREATE TABLE IF NOT EXISTS feature_fetch (
+    fetch_key  text PRIMARY KEY,                 -- kind + rounded bounding box
+    kind       text NOT NULL,                    -- buildings | roads
+    bbox       geometry(Polygon, 4326) NOT NULL,
+    fetched_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS buildings (
+    id        bigserial PRIMARY KEY,
+    fetch_key text NOT NULL REFERENCES feature_fetch ON DELETE CASCADE,
+    osm_id    text,
+    building  text,                              -- OSM building=* value (yes, house, apartments, ...)
+    levels    text,                              -- building:levels if mapped
+    geom      geometry(Polygon, 4326) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS buildings_geom_idx ON buildings USING gist (geom);
+CREATE INDEX IF NOT EXISTS buildings_fetch_idx ON buildings (fetch_key);
+
+CREATE TABLE IF NOT EXISTS roads (
+    id        bigserial PRIMARY KEY,
+    fetch_key text NOT NULL REFERENCES feature_fetch ON DELETE CASCADE,
+    osm_id    text,
+    highway   text,                              -- OSM road class (primary, residential, ...)
+    name      text,
+    name_en   text,
+    geom      geometry(LineString, 4326) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS roads_geom_idx ON roads USING gist (geom);
+CREATE INDEX IF NOT EXISTS roads_fetch_idx ON roads (fetch_key);
+
+-- Road network for routing (built from one roads download by geo/routing.py, then reused).
+CREATE TABLE IF NOT EXISTS road_edges (
+    fetch_key text NOT NULL REFERENCES feature_fetch ON DELETE CASCADE,
+    id        bigint NOT NULL,                   -- piece number inside this download
+    source    bigint NOT NULL,                   -- node id of the first point (see geo/routing.py)
+    target    bigint NOT NULL,                   -- node id of the last point
+    highway   text,
+    name      text,
+    name_en   text,
+    length_m  double precision NOT NULL,         -- measured in EPSG:32636
+    cost_s    double precision NOT NULL,         -- estimated driving time in seconds
+    geom      geometry(LineString, 4326) NOT NULL,
+    PRIMARY KEY (fetch_key, id)
+);
+CREATE TABLE IF NOT EXISTS road_nodes (
+    fetch_key text NOT NULL REFERENCES feature_fetch ON DELETE CASCADE,
+    id        bigint NOT NULL,
+    in_main   boolean NOT NULL,                  -- true = part of the biggest connected road network
+    geom      geometry(Point, 4326) NOT NULL,
+    PRIMARY KEY (fetch_key, id)
+);
+CREATE INDEX IF NOT EXISTS road_nodes_geom_idx ON road_nodes USING gist (geom);
 """
 
 # One shared connection for the whole app. The app and the agent use it from different
@@ -69,6 +127,9 @@ ORDER BY f.facility_type, f.osm_id, o.fetched_at DESC;
 # (our queries take milliseconds, so nobody waits long).
 _conn: psycopg.Connection | None = None
 _lock = threading.RLock()
+
+
+_pgrouting = [False]   # True once the pgRouting extension is known to work
 
 
 class DatabaseUnavailable(Exception):
@@ -116,6 +177,18 @@ def query(sql: str, params: dict | None = None) -> list[dict]:
                 # the database restarted since the last query: reconnect once and try again
 
 
+def has_pgrouting() -> bool:
+    """True if the pgRouting extension (fastest routes) can be used. It is created here and not in
+    SCHEMA, so the rest of the app still works with a database image that has no pgRouting."""
+    if not _pgrouting[0]:
+        try:
+            query("CREATE EXTENSION IF NOT EXISTS pgrouting")
+            _pgrouting[0] = True
+        except psycopg.Error:
+            return False
+    return True
+
+
 def one(sql: str, params: dict | None = None) -> dict | None:
     """Run one SQL statement and return the first row as a dict (or None)."""
     rows = query(sql, params)
@@ -138,12 +211,15 @@ def status() -> dict:
     info = one("SELECT postgis_full_version() AS postgis, version() AS postgres")
     counts = one("""SELECT (SELECT count(*) FROM boundaries) AS boundaries,
                            (SELECT count(*) FROM osm_fetch) AS osm_requests,
-                           (SELECT count(*) FROM facilities_latest) AS facilities""")
+                           (SELECT count(*) FROM facilities_latest) AS facilities,
+                           (SELECT count(*) FROM buildings) AS buildings,
+                           (SELECT count(*) FROM roads) AS roads,
+                           (SELECT count(*) FROM road_edges) AS road_edges""")
     return {**info, **counts}
 
 
 def clear_cache() -> None:
-    query("TRUNCATE boundaries, osm_fetch, facilities")
+    query("TRUNCATE boundaries, osm_fetch, facilities, feature_fetch, buildings, roads, road_edges, road_nodes")
 
 
 if __name__ == "__main__":
@@ -160,4 +236,6 @@ if __name__ == "__main__":
     print("PostgreSQL:", s["postgres"].split(",")[0])
     print("PostGIS:", s["postgis"].split('"')[1] if '"' in s["postgis"] else s["postgis"][:40])
     print(f"Cached: {s['boundaries']} locality boundaries, {s['osm_requests']} OSM requests, "
-          f"{s['facilities']} facilities")
+          f"{s['facilities']} facilities, {s['buildings']} buildings, {s['roads']} roads "
+          f"({s['road_edges']} road pieces for routing)")
+    print("pgRouting:", "yes" if has_pgrouting() else "NOT available (routes cannot be computed)")

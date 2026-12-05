@@ -85,6 +85,18 @@ DOCUMENTS = [
         "title_en": "Vehicle Parking Regulation in Local Authority Areas No. 3 of 2017",
         "issuer": MINISTER, "year": "2017", "doc_type": "regulation", "municipality": "national", "language": "ar",
     },
+    {   # Ramallah's own building-permit conditions (municipality leaflet, ramallah-gis.ps).
+        # The leaflet prints no year (the PDF file was made in 2014), so year is left empty.
+        # Ramallah's 1999 master-plan regulations are listed on the site but have no PDF;
+        # the nursery regulation PDF there is scanned (no text), so it is not added.
+        "doc_id": "RAM-PERMIT-LEAFLET",
+        "file_name": "ramallah_building_permit_leaflet.pdf",
+        "url": "https://ramallah-gis.ps/userfiles/file/PDF/نشرة تعريفية بلدية رام الله.pdf",
+        "title_ar": "نشرة تعريفية: شروط تراخيص البناء في بلدية رام الله",
+        "title_en": "Information leaflet: building permit conditions in Ramallah Municipality",
+        "issuer": "بلدية رام الله", "year": "", "doc_type": "guideline", "municipality": "Ramallah",
+        "language": "ar",
+    },
 ]
 
 

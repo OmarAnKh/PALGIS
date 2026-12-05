@@ -38,7 +38,7 @@ def test_agent_loop_logs_tools_and_fills_view(postgis, hub, monkeypatch):
     script = iter([
         AIMessage("", tool_calls=[{"name": "set_study_area", "args": {"locality_name": "رام الله"}, "id": "1"}]),
         AIMessage("", tool_calls=[{"name": "coverage_gap", "args": {"facility_type": "health"}, "id": "2"},
-                                  {"name": "get_population", "args": {"pcbs_code": "SAMPLE-RAM", "year": 2026},
+                                  {"name": "get_population", "args": {"pcbs_code": "301810", "year": 2021},
                                    "id": "3"}]),
         AIMessage("إجابة تجريبية"),
     ])
@@ -77,3 +77,65 @@ def test_osm_down_gives_clear_message(postgis, hub):
     tool = {t.name: t for t in build_local_tools(hub, S)}["nearest_facilities"]
     out = hub.run(tool.ainvoke({"facility_type": "pharmacies"}))
     assert "source_unavailable" in out and "OpenStreetMap" in out
+
+
+def test_built_up_tool_fills_table_and_layers(postgis, hub, monkeypatch):
+    from agent import built_data
+    from geo.tests.test_built_up import remove_fixture, save_fixture
+
+    keys = dict(zip(("buildings", "roads"), save_fixture()))
+
+    async def fake_features(kind, bbox):
+        return keys[kind], "fake (downloaded 2026-12-04)"
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr(built_data, "get_features", fake_features)
+    hub.status["osm"] = "ok"
+    script = iter([
+        AIMessage("", tool_calls=[{"name": "set_study_area", "args": {"locality_name": "رام الله"}, "id": "1"}]),
+        AIMessage("", tool_calls=[{"name": "built_up", "args": {}, "id": "2"}]),
+        AIMessage("إجابة"),
+    ])
+    monkeypatch.setattr(A, "ChatGroq", lambda **kw: FakeLLM(messages=script))
+    try:
+        res = A.PalGISAgent(hub).ask(Session(), "كم عدد المباني وطول الطرق في رام الله؟")
+    finally:
+        hub.status["osm"] = "disabled"
+        remove_fixture()   # fake data must not stay in the cache
+    assert res["llm_tools"] == ["set_study_area", "built_up"]
+    kinds = {l["kind"] for l in res["view"]["layers"]}
+    assert {"buildings", "roads"} <= kinds
+    table = res["view"]["table"]
+    assert table["kind"] == "built_up"
+    assert {r["indicator"] for r in table["rows"]} >= {"building_count", "road_km", "coverage_percent"}
+
+
+def test_fastest_route_tool_between_map_points(postgis, hub, monkeypatch):
+    from agent import built_data
+    from agent.tools import build_local_tools
+    from geo import db
+    from geo.tests import test_routing as T
+
+    if not db.has_pgrouting():
+        pytest.skip("pgRouting is not installed in this database")
+    key = built_data.save("roads", T.BBOX, T.ROADS)
+
+    async def fake_features(kind, bbox):
+        return key, "fake (downloaded 2026-12-04)"
+
+    monkeypatch.setattr(built_data, "get_features", fake_features)
+    S = Session()
+    tool = {t.name: t for t in build_local_tools(hub, S)}["fastest_route"]
+    hub.status["osm"] = "ok"
+    try:
+        assert "need_start" in hub.run(tool.ainvoke({}))           # no place and no point A yet
+        S.route_points = {"start": T.A, "end": T.C}
+        out = hub.run(tool.ainvoke({}))
+    finally:
+        hub.status["osm"] = "disabled"
+        db.query("DELETE FROM feature_fetch WHERE fetch_key = %(key)s", {"key": key})
+    assert '"status": "ok"' in out and "estimated_minutes" in out and "one-way" in out
+    route = next(l for l in S.view["layers"] if l["kind"] == "route")
+    assert route["geojson"] and route["start"]["lat"] == T.A[0] and route["end"]["lon"] == T.C[1]
+    assert S.view["table"]["kind"] == "route" and S.view["table"]["rows"][0]["name_en"] == "Main Street"
+    assert any(e["tool"].startswith("pgr_dijkstra") for e in S.log.entries)

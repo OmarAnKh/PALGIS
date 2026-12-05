@@ -1,11 +1,12 @@
 // The bar at the top of every page:
-//   logo and name · page switcher · study area · sample-data badge · status dot · language
+//   logo and name · page switcher · study area · PCBS data-limits box · sample-data badge · status dot · language
 // Wide screens: one row. Narrow screens (< 768 px): the page switcher moves to a second row.
 import type { ComponentType } from 'react'
 import { FileText, Languages, Library, MessagesSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useI18n, type TextKey } from '../i18n'
+import DataNoticeBadge from '../features/system/DataNoticeBadge'
 import SampleBadge from '../features/system/SampleBadge'
 import StatusIndicator from '../features/system/StatusIndicator'
 import StudyAreaChip from '../features/study-area/StudyAreaChip'
@@ -44,6 +45,7 @@ export default function TopBar({ page, studyArea, sampleData }: Props) {
 
         <div className="ms-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
           <StudyAreaChip area={studyArea} className="hidden max-w-56 sm:inline-flex xl:max-w-72" />
+          <DataNoticeBadge />
           {sampleData && <SampleBadge />}
           <StatusIndicator />
           <LanguageToggle />

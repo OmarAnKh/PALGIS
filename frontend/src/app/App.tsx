@@ -1,7 +1,7 @@
 // The app shell: top bar, the "server unreachable" banner, and the current page.
 // The Report and Documents pages are loaded only when opened (React.lazy), so the first
 // download is smaller.
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMeta } from '../api/queries'
 import ErrorBoundary from '../features/system/ErrorBoundary'
@@ -21,6 +21,8 @@ export default function App() {
   const meta = useMeta()
   const conversation = useConversation()
   const state = conversation.state
+  // which answer's report the Report page shows (null = the locality report from the sidebar button)
+  const [answerId, setAnswerId] = useState<number | null>(null)
 
   /** "Skip to the main content" link for keyboard users (moves focus without changing the #page) */
   function skipToContent(event: React.MouseEvent) {
@@ -41,12 +43,12 @@ export default function App() {
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
         <ErrorBoundary region key={page}>
           {page === 'assistant' && (
-            <AssistantPage conversation={conversation} meta={meta.data} onShowReport={() => goTo('report')} />
+            <AssistantPage conversation={conversation} meta={meta.data} onShowReport={(id) => { setAnswerId(id); goTo('report') }} />
           )}
           <Suspense fallback={<PageSkeleton />}>
             {page === 'report' && state && (
               <div className="legacy p-4">
-                <ReportPage hasReport={state.has_report} version={conversation.version}
+                <ReportPage hasReport={state.has_report} answerId={answerId} version={conversation.version}
                             building={conversation.busy === 'report'} />
               </div>
             )}

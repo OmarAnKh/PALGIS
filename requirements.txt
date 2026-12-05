@@ -6,10 +6,11 @@ torch==2.15.0
 # Backend API (the React app in frontend/ is built with Node, see Dockerfile)
 fastapi==0.165.1
 uvicorn[standard]==0.55.0
+# FastAPI 0.165 calls OpenTelemetry's get_logger with positional arguments; 1.46 made them keyword-only
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
 # Report images (map snapshot and chart) with Arabic text
 matplotlib==3.11.2
-arabic-reshaper==3.1.0
-python-bidi==0.6.12
 
 # Agent and LLM
 langchain==1.5.2

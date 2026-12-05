@@ -1,4 +1,4 @@
-"""Download the OpenStreetMap facilities of the whole pilot area once and save them in PostGIS.
+"""Download the OpenStreetMap facilities, buildings and roads of the whole pilot area once and save them in PostGIS.
 
     python -m scripts.load_osm          (Docker: docker compose run --rm app python -m scripts.load_osm)
     python -m scripts.load_osm --force  download again even the types saved less than 7 days ago
@@ -16,18 +16,20 @@ from pathlib import Path
 
 import requests
 
-from agent import osm_data
+from agent import built_data, osm_data
 from geo import helpers
 
 ROOT = Path(__file__).resolve().parent.parent
 MARGIN_M = 12000
+BUILT_MARGIN_M = 6000   # buildings/roads are only measured INSIDE a study area; 6 km covers the real
+                        # Ramallah and Al-Bireh boundaries (they reach ~4.5 km from the PCBS centre)
 
 
-def pilot_bbox() -> tuple:
-    """(min_lat, min_lon, max_lat, max_lon) around all pilot localities, grown by MARGIN_M (PostGIS)."""
+def pilot_bbox(margin_m: float = MARGIN_M) -> tuple:
+    """(min_lat, min_lon, max_lat, max_lon) around all pilot localities, grown by margin_m (PostGIS)."""
     with open(ROOT / "pcbs_server" / "data" / "localities.csv", encoding="utf-8-sig") as f:
         centres = [[float(row["lon"]), float(row["lat"])] for row in csv.DictReader(f)]
-    return helpers.bbox({"type": "MultiPoint", "coordinates": centres}, margin_m=MARGIN_M)
+    return helpers.bbox({"type": "MultiPoint", "coordinates": centres}, margin_m=margin_m)
 
 
 def main():
@@ -46,6 +48,17 @@ def main():
         except requests.RequestException as e:
             print(f"  {facility_type}: FAILED - {e}")
             failed.append(facility_type)
+    built_bbox = pilot_bbox(BUILT_MARGIN_M)
+    for kind in built_data.KINDS:
+        saved = built_data.saved(kind, built_bbox, built_data.MAX_AGE_DAYS)
+        if saved and "--force" not in sys.argv:
+            print(f"  {kind}: already saved on {saved['day']} - skipped")
+            continue
+        try:
+            print(f"  {kind}: {built_data.preload(kind, built_bbox)} mapped {kind} saved")
+        except requests.RequestException as e:
+            print(f"  {kind}: FAILED - {e}")
+            failed.append(kind)
     if failed:
         print("Some downloads failed (the public Overpass servers are busy). Run the script again later.")
         sys.exit(1)

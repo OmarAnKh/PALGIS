@@ -20,6 +20,7 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 class UserState:
     session: Session = field(default_factory=Session)
     messages: list = field(default_factory=list)       # what the chat shows: questions and answers
+    answer_reports: list = field(default_factory=list)  # one snapshot per answer (backend/answer_report.py)
     lock: threading.Lock = field(default_factory=threading.Lock)  # one request at a time per user
     last_used: float = field(default_factory=time.time)
 
@@ -55,4 +56,5 @@ def state_json(user: UserState) -> dict:
     """Everything the app needs to draw the screen."""
     S = user.session
     return {"study_area": area_json(S.study_area), "view": S.view, "messages": user.messages,
-            "has_report": S.report is not None, "default_radius_m": S.default_radius_m}
+            "has_report": S.report is not None, "default_radius_m": S.default_radius_m,
+            "route_points": {k: list(v) for k, v in S.route_points.items()}}

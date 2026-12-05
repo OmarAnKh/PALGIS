@@ -30,6 +30,7 @@ class Session:
     last_gap_type: str | None = None
     history: list = field(default_factory=list)          # [(question, answer), ...]
     view: dict = field(default_factory=dict)             # map layers, table, chart, stats, citations
+    route_points: dict = field(default_factory=dict)     # {"start": (lat, lon), "end": (lat, lon)} set on the map
     report: dict | None = None
     log: ToolLog = field(default_factory=ToolLog)
 
@@ -62,7 +63,15 @@ class Session:
         return (a.get("name_en") or a.get("name", "")) if self.language == "en" else a.get("name", "")
 
     def describe_area(self) -> str:
-        """One line about the study area, added to every question sent to the model."""
+        """One line about the study area (and route points), added to every question sent to the model."""
+        return self._describe_study_area() + self._describe_route_points()
+
+    def _describe_route_points(self) -> str:
+        names = {"start": "start point A", "end": "end point B"}
+        parts = [f"{names[k]} lat={p[0]:.5f}, lon={p[1]:.5f}" for k, p in self.route_points.items() if p]
+        return f" Route points set on the map: {'; '.join(parts)}." if parts else ""
+
+    def _describe_study_area(self) -> str:
         a = self.study_area
         if not a:
             return "Current study area: none selected yet."

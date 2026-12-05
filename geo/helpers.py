@@ -246,6 +246,16 @@ def _nominatim(params: dict) -> list:
     return r.json()
 
 
+def geocode(place: str, box: tuple) -> dict | None:
+    """A place name (e.g. «دوار المنارة») -> {"lat", "lon", "name"} from Nominatim, searched only
+    inside box (min_lat, min_lon, max_lat, max_lon). None if not found there.
+    Raises requests.RequestException if Nominatim cannot be reached."""
+    viewbox = f"{box[1]},{box[2]},{box[3]},{box[0]}"   # Nominatim wants lon1,lat1,lon2,lat2
+    for hit in _nominatim({"q": place, "viewbox": viewbox, "bounded": 1, "limit": 1}):
+        return {"lat": float(hit["lat"]), "lon": float(hit["lon"]), "name": hit.get("name") or place}
+    return None
+
+
 def _is_near(geom: dict, lat: float, lon: float, max_m: float) -> bool:
     """True if the point is inside the geometry or within max_m metres of it."""
     row = one(f"SELECT ST_DWithin({metric('geom')}, {metric_point('%(lon)s', '%(lat)s')}, %(m)s) AS near",
@@ -306,3 +316,122 @@ def get_locality_boundary(locality: dict, fallback_radius_m: float = 2000) -> di
         return result
     _save_boundary(key, locality.get("name_ar", ""), result)
     return _saved_boundary(key)  # as stored (cleaned, MultiPolygon)
+
+
+# ------------------------------------------------------------------ buildings and roads
+MAP_BUILDINGS_LIMIT = 4000   # at most this many footprints are sent to the map (keeps the page fast)
+
+
+def built_up(study_area: dict, buildings_key: str | None, roads_key: str | None) -> dict:
+    """Buildings and roads of the study area, from saved OSM downloads (agent/built_data.py).
+    All measured in metres (UTM 36N):
+      building_count       buildings whose inside point lies in the area
+      footprint_dunams     ground covered by building footprints inside the area (overlaps merged)
+      coverage_percent     footprint as % of the study area
+      road_km              total road length inside the area, and road_km_by_class per OSM class
+    Also GeoJSON FeatureCollections (lon/lat) for the map: "buildings_map" and "roads_map"."""
+    params = {"area": _gj(study_area), "bkey": buildings_key or "", "rkey": roads_key or "",
+              "limit": MAP_BUILDINGS_LIMIT}
+    area_sql = "ST_SetSRID(ST_GeomFromGeoJSON(%(area)s), 4326)"
+    b = one(f"""
+        WITH area AS (SELECT {area_sql} AS g4326, {metric('area')} AS gm),
+             b AS (SELECT ST_Transform(buildings.geom, {METRIC_SRID}) AS gm, buildings.geom AS g4326
+                   FROM buildings, area
+                   WHERE fetch_key = %(bkey)s AND ST_Intersects(buildings.geom, area.g4326))
+        SELECT (SELECT ST_Area(gm) FROM area) AS area_m2,
+               count(*) FILTER (WHERE ST_Covers(area.gm, ST_PointOnSurface(b.gm))) AS building_count,
+               -- ST_Union merges overlapping footprints first, so shared ground is counted once
+               COALESCE(ST_Area(ST_Intersection(ST_Union(b.gm), area.gm)), 0) AS footprint_m2
+        FROM area LEFT JOIN b ON true GROUP BY area.gm""", params)
+    roads = query(f"""
+        WITH area AS (SELECT {area_sql} AS g4326, {metric('area')} AS gm)
+        SELECT highway, sum(ST_Length(ST_Intersection(ST_Transform(roads.geom, {METRIC_SRID}), area.gm))) AS m
+        FROM roads, area
+        WHERE fetch_key = %(rkey)s AND ST_Intersects(roads.geom, area.g4326)
+        GROUP BY highway ORDER BY m DESC""", params)
+    maps = one(f"""
+        WITH area AS (SELECT {area_sql} AS g4326)
+        SELECT
+          (SELECT json_build_object('type', 'FeatureCollection', 'features', COALESCE(json_agg(json_build_object(
+                    'type', 'Feature', 'properties', json_build_object('building', building, 'levels', levels),
+                    'geometry', ST_AsGeoJSON(geom, 6)::json)), '[]'::json))
+           FROM (SELECT buildings.* FROM buildings, area
+                 WHERE fetch_key = %(bkey)s AND ST_Intersects(buildings.geom, area.g4326)
+                 LIMIT %(limit)s) x) AS buildings_map,
+          (SELECT json_build_object('type', 'FeatureCollection', 'features', COALESCE(json_agg(json_build_object(
+                    'type', 'Feature',
+                    'properties', json_build_object('highway', highway, 'name', name, 'name_en', name_en),
+                    'geometry', ST_AsGeoJSON(ST_Intersection(roads.geom, area.g4326), 6)::json)), '[]'::json))
+           FROM roads, area
+           WHERE fetch_key = %(rkey)s AND ST_Intersects(roads.geom, area.g4326)) AS roads_map""", params)
+    area_m2 = b["area_m2"] or 0
+    by_class = {r["highway"]: round(r["m"] / 1000, 2) for r in roads}
+    return {"area_dunams": round(area_m2 / DUNAM_M2, 1),
+            "building_count": b["building_count"],
+            "footprint_dunams": round(b["footprint_m2"] / DUNAM_M2, 1),
+            "coverage_percent": round(100 * b["footprint_m2"] / area_m2, 2) if area_m2 else None,
+            "road_km": round(sum(r["m"] for r in roads) / 1000, 2),
+            "road_km_by_class": by_class,
+            "buildings_on_map": len(maps["buildings_map"]["features"]),
+            "buildings_map": maps["buildings_map"], "roads_map": maps["roads_map"]}
+
+
+def nearest_road(point: tuple, roads_key: str, max_m: float = 300) -> dict | None:
+    """The mapped road closest to a (lat, lon) point, if one is within max_m metres:
+    {"osm_id", "highway", "name", "name_en", "distance_m"} or None."""
+    row = one(f"""
+        WITH p AS (SELECT ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326) AS g4326,
+                          {metric_point('%(lon)s', '%(lat)s')} AS gm)
+        SELECT osm_id, highway, name, name_en,
+               ST_Distance(ST_Transform(roads.geom, {METRIC_SRID}), p.gm) AS distance_m
+        FROM roads, p
+        WHERE fetch_key = %(key)s AND ST_DWithin(roads.geom::geography, p.g4326::geography, %(max)s)
+        ORDER BY distance_m LIMIT 1""",
+              {"lat": float(point[0]), "lon": float(point[1]), "key": roads_key, "max": float(max_m)})
+    if row:
+        row["distance_m"] = round(row["distance_m"], 1)
+    return row
+
+
+def buildings_near_road(clip_area: dict, roads_key: str, buildings_key: str, distance_m: float,
+                        road_name: str | None = None, osm_id: str | None = None) -> dict:
+    """Buildings whose footprint touches a buffer of distance_m metres around a road.
+    The road = all mapped segments with this name (Arabic or English, partial match) or this osm_id,
+    cut to clip_area (so a long road is only taken inside the study area).
+    Returns counts (road_km, building_count, footprint_dunams merged) and GeoJSON for the map
+    (road, buffer, buildings). road_found is False if no segment matched."""
+    params = {"clip": _gj(clip_area), "rkey": roads_key, "bkey": buildings_key, "d": float(distance_m),
+              "name": f"%{road_name.strip()}%" if road_name else None, "osm_id": osm_id,
+              "limit": MAP_BUILDINGS_LIMIT}
+    row = one(f"""
+        WITH clip AS (SELECT {metric('clip')} AS gm),
+             road AS (
+               SELECT ST_Union(ST_Intersection(ST_Transform(r.geom, {METRIC_SRID}), clip.gm)) AS gm,
+                      count(*) AS segments
+               FROM roads r, clip
+               WHERE r.fetch_key = %(rkey)s
+                 AND ST_Intersects(ST_Transform(r.geom, {METRIC_SRID}), clip.gm)
+                 AND ((%(name)s::text IS NOT NULL AND (r.name ILIKE %(name)s OR r.name_en ILIKE %(name)s))
+                      OR (%(osm_id)s::text IS NOT NULL AND r.osm_id = %(osm_id)s))),
+             buf AS (SELECT ST_Buffer(road.gm, %(d)s) AS gm FROM road WHERE road.segments > 0),
+             b AS (SELECT ST_Transform(x.geom, {METRIC_SRID}) AS gm, x.geom AS g4326
+                   FROM buildings x, buf
+                   WHERE x.fetch_key = %(bkey)s
+                     AND ST_Intersects(x.geom, ST_Transform(buf.gm, 4326))
+                     AND ST_Intersects(ST_Transform(x.geom, {METRIC_SRID}), buf.gm))
+        SELECT (SELECT segments FROM road) AS segments,
+               (SELECT ST_Length(gm) FROM road) AS road_m,
+               (SELECT count(*) FROM b) AS building_count,
+               (SELECT COALESCE(ST_Area(ST_Union(gm)), 0) FROM b) AS footprint_m2,
+               (SELECT ST_AsGeoJSON(ST_Transform(gm, 4326), 6)::json FROM road) AS road_map,
+               (SELECT {as_geojson('gm')} FROM buf) AS buffer_map,
+               (SELECT json_build_object('type', 'FeatureCollection', 'features', COALESCE(json_agg(
+                         json_build_object('type', 'Feature', 'properties', '{{}}'::json,
+                                           'geometry', ST_AsGeoJSON(g4326, 6)::json)), '[]'::json))
+                FROM (SELECT g4326 FROM b LIMIT %(limit)s) y) AS buildings_map""", params)
+    found = bool(row["segments"])
+    return {"road_found": found, "road_km": round((row["road_m"] or 0) / 1000, 2) if found else 0,
+            "distance_m": distance_m, "building_count": row["building_count"] if found else 0,
+            "footprint_dunams": round(row["footprint_m2"] / DUNAM_M2, 1) if found else 0,
+            "road_map": row["road_map"] if found else None, "buffer_map": row["buffer_map"] if found else None,
+            "buildings_map": row["buildings_map"]}

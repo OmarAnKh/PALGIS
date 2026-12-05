@@ -28,10 +28,18 @@ docker compose up --build
 ```
 
 Open **<http://localhost:8000>** (API documentation: <http://localhost:8000/docs>).
+
+**Ready on first start:** the database image (`db/Dockerfile`) includes saved OpenStreetMap data for the pilot
+area (boundaries, facilities, 23,796 buildings, 6,191 roads; `db/seed/`). It is loaded automatically the first time
+the database starts with an empty volume, so maps, counts and routes work without downloading anything.
+Already ran an older version? Your old database volume is kept (the saved data is not loaded into it). To get it,
+either run `docker compose run --rm app python -m scripts.load_osm` (downloads from OpenStreetMap), or start the
+database from scratch with `docker compose down -v` then `docker compose up --build` (**deletes your local
+database**, which only holds downloaded map data).
 Stop with `Ctrl+C` (or `docker compose down`).
 
-This starts two containers: **`db`** (PostgreSQL + PostGIS, does all the geometry and stores locality
-boundaries and OSM facilities) and **`app`** (FastAPI backend + the built React app + agent + MCP servers).
+This starts two containers: **`db`** (PostgreSQL + PostGIS + pgRouting, does all the geometry and the fastest
+routes, and stores locality boundaries and OSM data; built from `db/Dockerfile`) and **`app`** (FastAPI backend + the built React app + agent + MCP servers).
 The first build downloads ~2.5 GB of Python packages (5–15 min). After that, start-up takes seconds.
 The embedding model for document search (~1 GB) downloads automatically the first time you add PDFs.
 
@@ -45,7 +53,7 @@ Other commands (all run inside the container):
 | Save all OSM facilities of the pilot area (run before a demo; re-run if a type failed) | `docker compose run --rm app python -m scripts.load_osm` |
 | Run all unit tests | `docker compose run --rm app pytest` |
 | Ask from the command line | `docker compose run --rm app python -m agent.cli "كم عدد الصيدليات في البيرة؟"` |
-| Run the 26 test questions → `tests/results.csv` | `docker compose run --rm app python -m scripts.run_eval` |
+| Run the 33 test questions → `tests/results.csv` | `docker compose run --rm app python -m scripts.run_eval` |
 | Compare the two Groq models | `... python -m scripts.run_eval --model openai/gpt-oss-20b` |
 | Convert PCBS Excel → CSV | `docker compose run --rm app python -m pcbs_server.prepare_data` |
 | Rebuild the document index | `docker compose run --rm app python -m docs_server.build_index` |
@@ -55,8 +63,9 @@ Your project folder is mounted into the container, so edits to code, CSVs or PDF
 without rebuilding (restart with `docker compose restart` after changing data).
 
 **See the data in QGIS:** *Layer → Add Layer → Add PostGIS Layers*, new connection: host `localhost`,
-port `5432`, database `palgis`, user `palgis`, password `palgis`. Tables: `boundaries` (locality polygons),
-`facilities_latest` (mapped facilities). Useful for the distance check (ERD N3).
+port `5433`, database `palgis`, user `palgis`, password `palgis`. Tables: `boundaries` (locality polygons),
+`facilities_latest` (mapped facilities), `buildings`, `roads`, `road_edges` (the road network used for routes).
+Useful for the distance check (ERD N3).
 
 Running without Docker: see [docs/setup_guide.md](docs/setup_guide.md).
 
@@ -78,7 +87,7 @@ Agent (agent/) ── Groq LLM (langchain-groq) + LangChain agent + MCP client (
  Nominatim /      GeoMOLG ArcGIS          cleaned CSV files    ChromaDB + BM25 index
  Overpass         services                (PCBS tables)        of rules PDFs
 + geo/helpers.py ──► PostgreSQL + PostGIS (all geometry in SQL; metres via EPSG:32636;
-                     stores locality boundaries and OSM facilities)
+                     pgRouting for the fastest route; stores locality boundaries and OSM data)
 ```
 
 | Folder | Owner (ERD) | What it does |
@@ -91,7 +100,7 @@ Agent (agent/) ── Groq LLM (langchain-groq) + LangChain agent + MCP client (
 | `backend/` | Student C | FastAPI API (`main.py`), sessions, report HTML (`report.py`) |
 | `frontend/` | Student C | React + TypeScript app (Vite): chat, map, tables, charts, report and documents pages, `src/i18n/` (all texts in Arabic and English) |
 | `scripts/` | All | Server check, evaluation, calibration, start script |
-| `tests/` | All | 26 test questions; `results.csv` is written by `run_eval` |
+| `tests/` | All | 33 test questions (fill `qgis_expected` from QGIS); `results.csv` is written by `run_eval` |
 
 How one question flows: the React app sends the question and the chosen language to `POST /api/ask` →
 the agent sends it with the current study area and the tool list to the Groq model → the model calls tools

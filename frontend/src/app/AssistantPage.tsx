@@ -19,7 +19,7 @@ import type { Conversation } from './useConversation'
 interface Props {
   conversation: Conversation
   meta: Meta | undefined
-  onShowReport: () => void
+  onShowReport: (answerId: number | null) => void
 }
 
 export default function AssistantPage({ conversation, meta, onShowReport }: Props) {
@@ -48,7 +48,7 @@ export default function AssistantPage({ conversation, meta, onShowReport }: Prop
           onShownTypes={setShownTypes}
           onLocality={conversation.setLocality}
           onRadius={conversation.setRadius}
-          onReport={async () => { if (await conversation.buildReport()) onShowReport() }}
+          onReport={async () => { if (await conversation.buildReport()) onShowReport(null) }}
           onClear={conversation.clear}
         />
         <div className="main">
@@ -72,6 +72,10 @@ export default function AssistantPage({ conversation, meta, onShowReport }: Prop
                   busy={busy === 'area'}
                   onPoint={conversation.setPoint}
                   onPolygon={conversation.setPolygon}
+                  routePoints={state.route_points ?? {}}
+                  onRoutePoints={conversation.setRoutePoints}
+                  onAskRoute={() => conversation.ask(t('routeQuestion'))}
+                  asking={busy === 'ask'}
                 />
               </ErrorBoundary>
               <ErrorBoundary region>

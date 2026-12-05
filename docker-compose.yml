@@ -1,17 +1,18 @@
 # Start everything with:   docker compose up --build
 # Then open:               http://localhost:8000   (API documentation: http://localhost:8000/docs)
 services:
-  # PostgreSQL + PostGIS: does all geometry (distances, areas, coverage gaps) and stores
-  # locality boundaries and OpenStreetMap facilities (open them in QGIS: localhost:5432, palgis/palgis).
+  # PostgreSQL + PostGIS + pgRouting: does all geometry (distances, areas, coverage gaps, fastest routes)
+  # and stores locality boundaries and OpenStreetMap data (open them in QGIS: localhost:5433, palgis/palgis).
   db:
-    image: postgis/postgis:17-3.6
+    build: ./db                   # postgis/postgis:17-3.6 + pgRouting (see db/Dockerfile)
+    image: palgis-db:latest
     container_name: palgis-db
     environment:
       POSTGRES_DB: palgis
       POSTGRES_USER: palgis
       POSTGRES_PASSWORD: palgis   # local development database, only reachable from this computer
     ports:
-      - "127.0.0.1:5432:5432"     # for QGIS and for running without Docker; if 5432 is taken use "127.0.0.1:5433:5432"
+      - "127.0.0.1:5433:5432"     # host port 5433 (5432 is often taken by a local PostgreSQL); for QGIS and running without Docker
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:

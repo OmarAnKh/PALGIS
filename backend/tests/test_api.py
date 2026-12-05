@@ -23,7 +23,7 @@ def client():
 def test_meta_lists_localities_and_servers(client):
     meta = client.get("/api/meta").json()
     codes = [loc["pcbs_code"] for loc in meta["localities"]]
-    assert "SAMPLE-RAM" in codes and meta["servers"]["pcbs"] == "ok" and meta["servers"]["osm"] == "disabled"
+    assert "301810" in codes and meta["servers"]["pcbs"] == "ok" and meta["servers"]["osm"] == "disabled"
     assert set(meta["facility_types"]) == {"schools", "health", "pharmacies", "parks"}
 
 
@@ -97,3 +97,73 @@ def test_report_html_in_both_languages():
     assert 'dir="rtl"' in arabic and "تقرير التجمع: رام الله" in arabic and "توصية" in arabic
     assert 'dir="ltr"' in english and "Locality report: Ramallah" in english and "Clinic" in english
     assert "A recommendation" in english and "SAMPLE data" in english
+
+
+def test_every_answer_has_its_own_report(client):
+    C = {"X-Session-Id": "test-session-cccc"}
+    client.post("/api/clear", headers=C)
+    first = client.post("/api/ask", json={"question": "How many schools?", "language": "en"}, headers=C).json()
+    second = client.post("/api/ask", json={"question": "كم عدد الصيدليات؟", "language": "ar"}, headers=C).json()
+    ids = [m["report_id"] for m in second["messages"] if m["role"] == "assistant"]
+    assert ids == [0, 1] and first["messages"][-1]["report_id"] == 0
+    page = client.get("/api/report/answer/0?lang=en", headers=C)
+    assert page.status_code == 200 and "Answer report" in page.text and "How many schools?" in page.text
+    assert "data:image/png" in page.text       # a map even when the answer drew nothing
+    assert "كم عدد الصيدليات؟" in client.get("/api/report/answer/1?lang=ar", headers=C).text
+    assert client.get("/api/report/answer/5", headers=C).status_code == 404
+    assert client.get("/api/report/answer/0", headers=A).status_code == 404   # other users cannot see it
+
+
+def test_answer_report_follows_the_question():
+    from backend import answer_report
+    square = {"type": "Polygon", "coordinates": [[[35.19, 31.89], [35.22, 31.89], [35.22, 31.92],
+                                                  [35.19, 31.92], [35.19, 31.89]]]}
+    road = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+            "geometry": {"type": "LineString", "coordinates": [[35.19, 31.90], [35.22, 31.90]]}}]}
+    snap = {"question": "ما طول الطرق في رام الله؟", "answer": "طول الطرق **12.5 كم**.\n- سكني: 8 كم",
+            "language": "ar", "created": "2026-12-04T18:30:00",
+            "study_area": {"kind": "locality", "name": "رام الله", "name_en": "Ramallah", "geometry": square,
+                           "point": [31.905, 35.205], "radius_m": None, "bbox": [31.89, 35.19, 31.92, 35.22],
+                           "approximate": False, "source": "OpenStreetMap",
+                           "locality": {"governorate": "رام الله والبيرة"}},
+            "view": {"layers": [{"kind": "area"}, {"kind": "roads", "geojson": road}],
+                     "table": {"kind": "built_up", "area": {"name_ar": "رام الله", "name_en": "Ramallah"},
+                               "rows": [{"indicator": "road_km", "value": 12.5},
+                                        {"indicator": "road_class", "road_class": "residential", "value": 8}]}},
+            "tool_log": [{"server": "osm", "tool": "overpass roads", "result": "source: PostGIS"}],
+            "locality_report": None}
+    arabic, english = answer_report.render_html(snap, "ar"), answer_report.render_html(snap, "en")
+    assert 'dir="rtl"' in arabic and "تقرير نتيجة سؤال" in arabic and "ما طول الطرق" in arabic
+    assert "<b>12.5 كم</b>" in arabic and "<li>سكني: 8 كم</li>" in arabic        # Markdown kept
+    assert "طرق – سكني (كم)" in arabic and "data:image/png" in arabic              # table + map image
+    assert "Roads – residential (km)" in english and "Mapped roads, total (km)" in english
+    assert "OpenStreetMap contributors" in english                                  # OSM credit
+
+
+def test_report_map_only_from_this_answer():
+    """A follow-up that draws nothing keeps the old map on screen, but its report must not show it."""
+    from backend.main import save_snapshot
+    from backend.sessions import UserState
+    user = UserState()
+    old_map = {"layers": [{"kind": "gap", "geojson": None}], "table": None}
+    save_snapshot(user, "gap?", {"answer": "a", "view": old_map, "tool_log": [], "new_map": True})
+    save_snapshot(user, "population?", {"answer": "b", "view": old_map, "tool_log": [], "new_map": False})
+    assert user.answer_reports[0]["view"]["layers"] == old_map["layers"]
+    assert user.answer_reports[1]["view"]["layers"] == []          # the old gap map is not copied
+    assert old_map["layers"]                                        # the app's own view is untouched
+
+
+def test_route_points_are_kept_and_cleared(client):
+    state = client.post("/api/route/points", json={"start": [31.9038, 35.2034], "end": [31.9043, 35.2121]},
+                        headers=A).json()
+    assert state["route_points"] == {"start": [31.9038, 35.2034], "end": [31.9043, 35.2121]}
+    assert state["study_area"] is None or state["study_area"]["kind"] != "route"   # the study area is not changed
+    state = client.post("/api/route/points", json={"start": [31.9, 35.2]}, headers=A).json()
+    assert state["route_points"] == {"start": [31.9, 35.2]}                          # B removed
+    assert client.post("/api/clear", headers=A).json()["route_points"] == {}
+
+
+def test_a_normal_click_forgets_old_route_points(client, postgis):
+    client.post("/api/route/points", json={"start": [31.9038, 35.2034], "end": [31.9043, 35.2121]}, headers=A)
+    state = client.post("/api/area/point", json={"lat": 31.91, "lon": 35.21}, headers=A).json()
+    assert state["route_points"] == {} and state["study_area"]["kind"] == "point"

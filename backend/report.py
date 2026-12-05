@@ -9,9 +9,7 @@ import html
 import io
 from datetime import date
 
-import arabic_reshaper
 import matplotlib
-from bidi.algorithm import get_display
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -47,7 +45,7 @@ LABELS = {
         "sample": "⚠️ تحتوي هذه الصفحة على بيانات تجريبية (SAMPLE) وليست أرقاماً رسمية من الجهاز المركزي للإحصاء "
                   "الفلسطيني.",
         "map_title": "المرافق المسجّلة وفجوة التغطية الصحية (بالأحمر)",
-        "chart_title": "تطور عدد السكان 2017–2026", "chart_note": "2017 تعداد، 2018–2026 إسقاطات",
+        "chart_title": "تطور عدد السكان 2017–2021", "chart_note": "إسقاطات منتصف العام (الجهاز المركزي للإحصاء الفلسطيني)",
         "year": "السنة", "people": "عدد السكان",
     },
     "en": {
@@ -77,16 +75,16 @@ LABELS = {
         "sample": "⚠️ This page contains SAMPLE data, not official figures from the Palestinian Central Bureau "
                   "of Statistics.",
         "map_title": "Mapped facilities and health coverage gap (red)",
-        "chart_title": "Population 2017–2026", "chart_note": "2017 census, 2018–2026 projections",
+        "chart_title": "Population 2017–2021", "chart_note": "PCBS mid-year projections",
         "year": "Year", "people": "Population",
     },
 }
 
 
 def _text(lang: str):
-    """A function that prepares text for matplotlib: Arabic letters must be joined and set right to left."""
-    if lang == "ar":
-        return lambda s: get_display(arabic_reshaper.reshape(str(s)))
+    """A function that prepares text for matplotlib. Since matplotlib 3.11 the text engine joins Arabic
+    letters and sets them right to left by itself, so the text is passed as it is. (Reshaping it
+    ourselves, as older matplotlib needed, now reverses it a second time.)"""
     return str
 
 
