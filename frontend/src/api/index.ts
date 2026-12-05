@@ -6,6 +6,8 @@ export { ApiError, errorMessage, sessionId } from './client'
 
 // The agent may take up to 180 s (agent.ask timeout), so asking waits a little longer than that.
 const ANSWER_TIMEOUT_MS = 200_000
+// Writing an answer report with AI: two model attempts, plus waiting for Groq's per-minute token limit
+const REPORT_TIMEOUT_MS = 180_000
 
 export const api = {
   meta: () => call<Meta>('GET', '/meta'),
@@ -23,7 +25,9 @@ export const api = {
   buildReport: (language: Lang) =>
     call<AppState>('POST', '/report', { body: { language }, timeoutMs: ANSWER_TIMEOUT_MS }),
   reportHtml: (lang: Lang) => call<string>('GET', `/report?lang=${lang}`),
-  answerReportHtml: (id: number, lang: Lang) => call<string>('GET', `/report/answer/${id}?lang=${lang}`),
+  // the AI writes the report text the first time (backend/ai_report.py): this can take up to a minute or two
+  answerReportHtml: (id: number, lang: Lang, refresh = false) =>
+    call<string>('GET', `/report/answer/${id}?lang=${lang}&refresh=${refresh}`, { timeoutMs: REPORT_TIMEOUT_MS }),
   documents: () => call<{ documents: DocumentInfo[]; index_report: Record<string, string>[] }>('GET', '/documents'),
   passage: (docId: string, page: number) =>
     call<{ text?: string; status: string }>('GET', `/passage?doc_id=${encodeURIComponent(docId)}&page=${page}`),

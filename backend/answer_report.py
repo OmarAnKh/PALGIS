@@ -65,6 +65,17 @@ LABELS = {
         "col_street": "الشارع", "col_km": "كم", "unnamed_road": "طريق بدون اسم",
         "route_limits": "زمن الطريق تقديري من سرعات معتادة لكل نوع طريق (pgRouting): لا يشمل الازدحام أو الإشارات "
                         "أو الحواجز، ولا يراعي الشوارع ذات الاتجاه الواحد.",
+        # parts written by the AI model (backend/ai_report.py)
+        "summary": "الملخص التنفيذي", "findings": "أبرز النتائج", "map_reading": "ماذا تُظهر الخريطة",
+        "recommendations": "توصيات أولية للمراجعة", "original_answer": "إجابة المساعد كما ظهرت في المحادثة",
+        "ai_note": "كتب نموذج الذكاء الاصطناعي {model} العنوان والملخص وأبرز النتائج ووصف الخريطة والتوصيات "
+                   "اعتماداً فقط على السؤال والإجابة{image} والبيانات الواردة في هذا التقرير، وطوبقت كل الأرقام "
+                   "مع البيانات.",
+        "ai_image": " وصورة الخريطة", "ai_removed": " حُذفت {n} جملة لأنها تضمّنت أرقاماً غير موجودة في البيانات.",
+        "ai_unavailable": "تعذّر إعداد النص بالذكاء الاصطناعي ({reason})، لذا يعرض التقرير الإجابة والبيانات فقط.",
+        "ai_reasons": {"no_key": "لم يُضبط مفتاح Groq", "bad_key": "مفتاح Groq غير صالح",
+                       "rate_limit": "تم تجاوز حدّ الاستخدام لدى Groq، أعد المحاولة بعد دقيقة",
+                       "error": "تعذّر الاتصال بنموذج الذكاء الاصطناعي"},
     },
     "en": {
         "page_title": "Answer report – PalGIS", "title": "Answer report",
@@ -109,6 +120,19 @@ LABELS = {
         "col_street": "Street", "col_km": "km", "unnamed_road": "Unnamed road",
         "route_limits": "The route time is an estimate from typical speeds per road class (pgRouting): no traffic, "
                         "traffic lights or checkpoints, and one-way streets are not considered.",
+        # parts written by the AI model (backend/ai_report.py)
+        "summary": "Executive summary", "findings": "Key findings", "map_reading": "What the map shows",
+        "recommendations": "Preliminary recommendations for review",
+        "original_answer": "The assistant's answer (as shown in the chat)",
+        "ai_note": "The title, summary, key findings, map description and recommendations were written by the AI "
+                   "model {model} using only the question, the answer{image} and the data in this report; every "
+                   "figure was checked against the data.",
+        "ai_image": ", the map image", "ai_removed": " {n} sentence(s) with figures not found in the data were removed.",
+        "ai_unavailable": "The AI-written text is not available ({reason}), so the report shows the answer and the "
+                          "data only.",
+        "ai_reasons": {"no_key": "no Groq key is set", "bad_key": "the Groq key is not valid",
+                       "rate_limit": "the Groq usage limit was reached; try again in a minute",
+                       "error": "the AI model could not be reached"},
     },
 }
 LOCALITIES_CSV = Path(__file__).resolve().parent.parent / "pcbs_server" / "data" / "localities.csv"
@@ -417,18 +441,46 @@ STYLE = """
  .small { font-size:10.5px; color:#555; } .quote { color:#444; font-size:11px; margin:2px 0 6px; }
  .break { page-break-before: always; }
  .solo { max-width: 640px; margin: 0 auto; } img.map { border:1px solid #ddd; border-radius:6px; }
+ .kicker { font-size:11px; color:#1f4e8c; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+ .summary { font-size:13.5px; line-height:1.7; margin:2px 0 6px; }
+ .reading { font-size:12px; line-height:1.6; margin:4px 0; }
+ li { margin-bottom:3px; line-height:1.6; }
+ .ai-note { font-size:10.5px; color:#555; border-top:1px solid #ddd; margin-top:10px; padding-top:6px; }
+ .ai-note.warn { color:#92400e; background:#fef3c7; border:1px solid #f5c84c; border-radius:6px; padding:6px 10px; }
 """
 
 
-def render_html(snap: dict, lang: str = "ar") -> str:
-    """The answer report page as one HTML string."""
+def ai_note(ai: dict, lang: str) -> str:
+    """One line under the report saying what the AI model wrote (or why it could not)."""
     L = LABELS[lang]
+    if ai["status"] != "ok":
+        reason = L["ai_reasons"].get(ai.get("reason", "error"), L["ai_reasons"]["error"])
+        return f"<p class='ai-note warn'>{e(L['ai_unavailable'].format(reason=reason))}</p>"
+    text = L["ai_note"].format(model=ai["model"], image=L["ai_image"] if ai["used_image"] else "")
+    if ai["removed"]:
+        text += L["ai_removed"].format(n=ai["removed"])
+    return f"<p class='ai-note'>{e(text)}</p>"
+
+
+def _items(items: list[str], tag: str = "ul") -> str:
+    return f"<{tag}>" + "".join(f"<li>{e(x)}</li>" for x in items) + f"</{tag}>"
+
+
+def render_html(snap: dict, lang: str = "ar", ai: dict | None = None) -> str:
+    """The answer report page as one HTML string.
+    `ai` = the sections written by the AI model (backend/ai_report.write_report), or None for a report
+    from the data only. When the AI text is there it leads the page (summary, findings, what the map
+    shows, recommendations) and the assistant's original answer follows the data."""
+    L = LABELS[lang]
+    written = ai if ai and ai["status"] == "ok" else None
     direction = "rtl" if lang == "ar" else "ltr"
     created = datetime.fromisoformat(snap["created"]).strftime("%Y-%m-%d %H:%M")
     used_osm = any(s["server"] == "osm" or "facilit" in s["tool"] for s in snap.get("tool_log", []))
     map_png, chart_png = map_image(snap, lang), chart_image(snap, lang)
     # the map is always there: next to the chart if there is one, otherwise full width
-    map_html = f"<h3>{e(L['map'])}</h3><img class='map' src='{map_png}' alt='map'>"
+    reading = (f"<p class='reading'><b>{e(L['map_reading'])}:</b> {e(written['map_reading'])}</p>"
+               if written and written["map_reading"] else "")
+    map_html = f"<h3>{e(L['map'])}</h3><img class='map' src='{map_png}' alt='map'>{reading}"
     if chart_png:
         visuals = (f"<div class='grid'><div>{map_html}</div>"
                    f"<div><h3>{e(L['chart'])}</h3><img src='{chart_png}' alt='chart'></div></div>")
@@ -440,6 +492,8 @@ def render_html(snap: dict, lang: str = "ar") -> str:
         sources.insert(0, L["route_limits"])
     if used_osm:
         sources.insert(0, L["osm"])
+    if written:
+        sources = written["data_notes"] + sources       # the notes that matter for THIS result first
     pcbs_sources = sorted({(s["source"], s["url"]) for s in snap["view"].get("stats") or [] if s.get("source")})
     source_items = "".join(f"<li>{e(t)}</li>" for t in sources) + "".join(
         f"<li>PCBS: {e(t)} – <a href='{e(u)}'>{e(u)}</a></li>" for t, u in pcbs_sources)
@@ -448,21 +502,43 @@ def render_html(snap: dict, lang: str = "ar") -> str:
         page = locality_report.render_html(snap["locality_report"], lang)
         body = page[page.index("<body>") + 6:page.index("</body>")]
         full_report = f"<div class='break'></div><h3>{e(L['locality_report'])}</h3>{body}"
+
+    question = (f"<div class='qa'><div class='label'>{e(L['question'])}</div>"
+                f"<p dir='auto'><b>{e(snap['question'])}</b></p></div>")
+    answer_box = (f"<div class='qa'><div class='label'>{e(L['original_answer'] if written else L['answer'])}</div>"
+                  f"<div dir='auto'>{markdown_to_html(snap['answer'])}</div></div>")
+    if written:
+        title = f"<div class='kicker'>{e(L['title'])}</div><h1>{e(written['title'] or L['title'])}</h1>"
+        intro = (f"<h3>{e(L['summary'])}</h3><p class='summary'>{e(written['summary'])}</p>"
+                 + (f"<h3>{e(L['findings'])}</h3>{_items(written['key_findings'])}" if written["key_findings"]
+                    else ""))
+        recommendations = (f"<h3>{e(L['recommendations'])}</h3>{_items(written['recommendations'], 'ol')}"
+                           if written["recommendations"] else "")
+        answer_top, answer_end = "", answer_box
+    else:
+        title, intro, recommendations = f"<h1>{e(L['title'])}</h1>", "", ""
+        answer_top, answer_end = answer_box, ""
+    note = ai_note(ai, lang) if ai else ""
     return f"""<!DOCTYPE html><html lang="{lang}" dir="{direction}"><head><meta charset="utf-8">
 <title>{e(L['page_title'])}</title><style>{STYLE}
  .tiles {{ display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin:8px 0; }}
  .tile {{ background:#f2f6fb; border:1px solid #d5e0ee; border-radius:6px; padding:6px; text-align:center; }}
  .tile .v {{ font-size:18px; font-weight:700; color:#1f4e8c; }} .tile .l {{ font-size:11px; color:#444; }}
 </style></head><body>
-<h1>{e(L['title'])}</h1>
+{title}
 <div class="sub">{e(L['prepared'].format(time=created))} · {e(L['area'])}: {e(area_text(snap.get('study_area'), lang))}</div>
-<div class="qa"><div class="label">{e(L['question'])}</div><p dir="auto"><b>{e(snap['question'])}</b></p></div>
-<div class="qa"><div class="label">{e(L['answer'])}</div><div dir="auto">{markdown_to_html(snap['answer'])}</div></div>
+{note if ai and not written else ''}
+{question}
+{answer_top}
+{intro}
 {visuals}
 {results_table(snap, lang)}
 {pcbs_table(snap, lang)}
+{recommendations}
 {citations_block(snap, lang)}
+{answer_end}
 {method_block(snap, lang)}
 <h3>{e(L['sources'])}</h3><div class="box"><ul>{source_items}</ul></div>
+{note if written else ''}
 {full_report}
 </body></html>"""

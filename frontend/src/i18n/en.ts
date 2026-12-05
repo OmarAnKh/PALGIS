@@ -219,6 +219,8 @@ export const en = {
     'No report yet. Under any answer press “📄 Report of this answer”, or choose a locality and press “Report” in the sidebar.',
   reportDownload: '⬇️ Download the report (HTML)',
   reportPrint: '🖨️ Print / save as PDF',
+  reportWriting: 'The AI is writing the report from the question, the answer, the map and the data… This can take up to a minute.',
+  reportRewrite: '✨ Rewrite with AI',
 
   // documents page
   docsTitle: 'Indexed documents (regulations and instructions)',

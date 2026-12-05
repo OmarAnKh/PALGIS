@@ -114,6 +114,27 @@ def test_every_answer_has_its_own_report(client):
     assert client.get("/api/report/answer/0", headers=A).status_code == 404   # other users cannot see it
 
 
+def test_ai_report_text_is_kept_and_can_be_rewritten(client, monkeypatch):
+    from backend import ai_report
+    calls = []
+
+    def fake_write(snap, lang, api_key, text_model):
+        calls.append(lang)
+        return {"status": "ok", "model": "fake-model", "used_image": True, "removed": 0, "title": "Fake title",
+                "summary": f"Summary number {len(calls)}.", "key_findings": [], "map_reading": "",
+                "recommendations": [], "data_notes": []}
+
+    monkeypatch.setattr(ai_report, "write_report", fake_write)
+    D = {"X-Session-Id": "test-session-dddd"}
+    client.post("/api/clear", headers=D)
+    client.post("/api/ask", json={"question": "How many schools?", "language": "en"}, headers=D)
+    assert "Summary number 1." in client.get("/api/report/answer/0?lang=en", headers=D).text
+    assert "Summary number 1." in client.get("/api/report/answer/0?lang=en", headers=D).text   # kept: no new call
+    assert "Summary number 2." in client.get("/api/report/answer/0?lang=en&refresh=true", headers=D).text
+    assert "Fake title" not in client.get("/api/report/answer/0?lang=en&ai=false", headers=D).text
+    assert calls == ["en", "en"]
+
+
 def test_answer_report_follows_the_question():
     from backend import answer_report
     square = {"type": "Polygon", "coordinates": [[[35.19, 31.89], [35.22, 31.89], [35.22, 31.92],

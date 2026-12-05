@@ -56,6 +56,13 @@ db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compo
 - Every tool call is logged (`agent/tool_log.py`) and shown under «كيف حصلنا على هذه النتيجة؟».
 - Every answer has its own printable report: `/api/ask` saves a snapshot (question, answer, view, tool log)
   and `backend/answer_report.py` renders it (`GET /api/report/answer/{id}`). `backend/report.py` = locality report.
+- The answer report's narrative (title, summary, findings, what the map shows, ≤3 recommendations, data notes) is
+  written by Groq in `backend/ai_report.py` (`REPORT_SYSTEM_PROMPT`): it gets the question, the answer, the
+  report's map PNG and the tool results as JSON. Needs a vision model (`GROQ_REPORT_MODEL`, default
+  `qwen/qwen3.8-27b`; gpt-oss cannot read images), falls back to `GROQ_MODEL` without the image, then to the
+  data-only report. `check_numbers` removes every sentence with a number not in the inputs (golden rule 2).
+  The text is kept per snapshot and language; `?refresh=true` rewrites it, `?ai=false` skips it.
+  Groq's free tier allows ~8,000 tokens/min for this model: about two reports a minute.
 
 ## Run / test
 Everything runs in Docker: `docker compose up --build` → http://localhost:8000 (API docs /docs).

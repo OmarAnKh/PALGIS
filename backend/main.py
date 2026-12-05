@@ -28,7 +28,7 @@ from agent.mcp_hub import MCPHub, ServerUnavailable
 from agent.osm_data import DEFAULT_GAP_M, FACILITY_TYPES
 from agent.session import detect_language
 from agent.tools import build_local_tools
-from backend import answer_report
+from backend import ai_report, answer_report
 from backend import report as report_page
 from backend.sessions import SESSION_ID, UserState, area_json, get_user, state_json
 from geo import db, helpers
@@ -288,12 +288,28 @@ def build_report(body: ReportBody, request: Request, user: UserState = Depends(c
 
 
 @app.get("/api/report/answer/{report_id}", response_class=HTMLResponse)
-def get_answer_report(report_id: int, lang: Language = "ar", user: UserState = Depends(current_user)):
-    """The report of ONE answer (its question, answer, map, table, chart and sources), in Arabic or English."""
+def get_answer_report(report_id: int, request: Request, lang: Language = "ar", ai: bool = True,
+                      refresh: bool = False, user: UserState = Depends(current_user)):
+    """The report of ONE answer (its question, answer, map, table, chart and sources), in Arabic or English.
+    ai=true (default): Groq writes the title, summary, findings, map description and recommendations
+    from the question, the answer, the map image and the data (backend/ai_report.py). The text is kept,
+    so opening the report again is fast; refresh=true asks the model for a new text.
+    If the model is not available, the report shows the data only (with a note saying why)."""
     snaps = user.answer_reports
     if not 0 <= report_id < len(snaps) or snaps[report_id] is None:
         raise HTTPException(404, "No report for this answer")
-    return answer_report.render_html(snaps[report_id], lang)
+    snap = snaps[report_id]
+    written = None
+    if ai:
+        saved = snap.setdefault("ai_report", {})          # language -> AI sections
+        if refresh or lang not in saved:
+            agent = request.app.state.agent
+            written = ai_report.write_report(snap, lang, api_key=agent.api_key, text_model=agent.model)
+            if written["status"] == "ok":
+                saved[lang] = written                     # keep only good texts (a failure is retried)
+        else:
+            written = saved[lang]
+    return answer_report.render_html(snap, lang, ai=written)
 
 
 @app.get("/api/report", response_class=HTMLResponse)

@@ -129,6 +129,7 @@ npm run dev        # http://localhost:5173 – reloads as you edit; /api is forw
 |---|---|
 | `GROQ_API_KEY` | your Groq key |
 | `GROQ_MODEL` / `GROQ_FALLBACK_MODEL` | default `openai/gpt-oss-120b` / `openai/gpt-oss-20b`. Groq retires models; `check_servers` tells you if one is gone |
+| `GROQ_REPORT_MODEL` | default `qwen/qwen3.8-27b`: writes the answer reports and reads the map image, so it must accept images (`gpt-oss` models do not). If it fails, `GROQ_MODEL` writes the report without the image; if that fails too, the report shows the data only |
 | `EMBED_MODEL` | `intfloat/multilingual-e5-base` (default) or `BAAI/bge-m3` |
 | `DOCS_MIN_SIMILARITY` | document "no match" threshold (calibrate with `scripts.calibrate_docs`) |
 
