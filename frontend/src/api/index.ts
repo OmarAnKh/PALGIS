@@ -13,8 +13,9 @@ export const api = {
   meta: () => call<Meta>('GET', '/meta'),
   status: () => call<SystemStatus>('GET', '/status', { timeoutMs: 10_000 }),
   state: () => call<AppState>('GET', '/state'),
-  ask: (question: string, language: Lang, signal?: AbortSignal) =>
-    call<AppState>('POST', '/ask', { body: { question, language }, signal, timeoutMs: ANSWER_TIMEOUT_MS }),
+  // refresh = «إعادة الحساب»: work the answer out again instead of giving the saved one
+  ask: (question: string, language: Lang, refresh = false, signal?: AbortSignal) =>
+    call<AppState>('POST', '/ask', { body: { question, language, refresh }, signal, timeoutMs: ANSWER_TIMEOUT_MS }),
   setLocality: (pcbs_code: string) => call<AppState>('POST', '/area/locality', { body: { pcbs_code } }),
   setPoint: (lat: number, lon: number) => call<AppState>('POST', '/area/point', { body: { lat, lon } }),
   setPolygon: (geometry: object) => call<AppState>('POST', '/area/polygon', { body: { geometry } }),

@@ -24,8 +24,13 @@ export function subtypeName(lang: Lang, subtype?: string | null): string {
   return subtype ? SUBTYPE_NAMES[lang][subtype] ?? subtype : ''
 }
 
-// PCBS gives governorate names in Arabic only; add a row here when a new governorate is added.
-const GOVERNORATES_EN: Record<string, string> = { 'رام الله والبيرة': 'Ramallah & Al-Bireh' }
+// PCBS locality rows give the governorate in Arabic; the 16 English names (pcbs_server/data/governorates.csv)
+const GOVERNORATES_EN: Record<string, string> = {
+  'جنين': 'Jenin', 'طوباس والأغوار الشمالية': 'Tubas & Northern Valleys', 'طولكرم': 'Tulkarm',
+  'نابلس': 'Nablus', 'سلفيت': 'Salfit', 'قلقيلية': 'Qalqiliya', 'رام الله والبيرة': 'Ramallah & Al-Bireh',
+  'أريحا والأغوار': 'Jericho & Al-Aghwar', 'بيت لحم': 'Bethlehem', 'الخليل': 'Hebron', 'القدس': 'Jerusalem',
+  'شمال غزة': 'North Gaza', 'غزة': 'Gaza', 'دير البلح': 'Deir al-Balah', 'خان يونس': 'Khan Yunis', 'رفح': 'Rafah',
+}
 
 /** A governorate's name in the current language (Arabic if no English name is known). */
 export function governorateName(lang: Lang, arabic: string): string {
@@ -35,8 +40,9 @@ export function governorateName(lang: Lang, arabic: string): string {
 export const EXAMPLES: Record<Lang, string[]> = {
   ar: [
     'أعطني تقريراً عن رام الله، وحدد المناطق التي تبعد أكثر من كيلومتر عن أقرب مركز صحي',
-    'كم عدد الصيدليات في البيرة؟',
-    'ما هو العدد المتوقع لسكان رام الله في عام 2021؟',
+    'كم عدد الصيدليات في جنين؟',
+    'ما أسرع طريق بالسيارة من نابلس إلى رام الله؟',
+    'ما هو العدد المتوقع لسكان نابلس في عام 2026؟',
     'أي التجمعين شهد نمواً سكانياً أكبر بين 2017 و2021: رام الله أم البيرة؟',
     'قارن بين رام الله والبيرة من حيث عدد المرافق الصحية لكل 1000 نسمة.',
     'ما هي الارتدادات المطلوبة للبناء في منطقة سكن (أ)؟',
@@ -44,8 +50,9 @@ export const EXAMPLES: Record<Lang, string[]> = {
   ],
   en: [
     'Give me a report on Ramallah and show the areas more than 1 km from the nearest health centre',
-    'How many pharmacies are there in Al-Bireh?',
-    'What is the projected population of Ramallah in 2021?',
+    'How many pharmacies are there in Jenin?',
+    'What is the fastest driving route from Nablus to Ramallah?',
+    'What is the projected population of Nablus in 2026?',
     'Which grew more between 2017 and 2021: Ramallah or Al-Bireh?',
     'Compare Ramallah and Al-Bireh by health facilities per 1,000 residents.',
     'What setbacks are required for building in Residential Zone A?',

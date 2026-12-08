@@ -1,7 +1,9 @@
 # PalGIS Assistant
 
 An AI assistant (Arabic and English) that gives spatial answers and short reports about Palestinian
-localities (pilot: **Ramallah and Al-Bireh**).
+localities in **all of Palestine** (West Bank and Gaza Strip, ~460 PCBS localities).
+Each answer shows the steps taken and **why** each was needed; a question asked again (or with the same
+meaning) within 7 days gets the saved result at once, marked ⚡, with a «إعادة الحساب» (recompute) button.
 
 > **Value:** users get an evidence-backed answer to a planning question in minutes, without GIS
 > expertise. Every figure is traceable to its source.
@@ -29,8 +31,8 @@ docker compose up --build
 
 Open **<http://localhost:8000>** (API documentation: <http://localhost:8000/docs>).
 
-**Ready on first start:** the database image (`db/Dockerfile`) includes saved OpenStreetMap data for the pilot
-area (boundaries, facilities, 23,796 buildings, 6,191 roads; `db/seed/`). It is loaded automatically the first time
+**Ready on first start:** the database image (`db/Dockerfile`) includes saved OpenStreetMap data: facilities and
+roads for all of Palestine, the governorate outlines, locality boundaries, and buildings for Ramallah & Al-Bireh (`db/seed/`). It is loaded automatically the first time
 the database starts with an empty volume, so maps, counts and routes work without downloading anything.
 Already ran an older version? Your old database volume is kept (the saved data is not loaded into it). To get it,
 either run `docker compose run --rm app python -m scripts.load_osm` (downloads from OpenStreetMap), or start the
@@ -50,7 +52,7 @@ Other commands (all run inside the container):
 | Check PostGIS, servers, tools and Groq models (Phase 1) | `docker compose run --rm app python -m scripts.check_servers` |
 | Download the 5 MoLG regulation PDFs and index them | `docker compose run --rm app python -m scripts.download_documents` |
 | Check the database / clear cached OSM data | `docker compose run --rm app python -m geo.db` (add `--clear-cache`) |
-| Save all OSM facilities of the pilot area (run before a demo; re-run if a type failed) | `docker compose run --rm app python -m scripts.load_osm` |
+| Save OSM facilities and roads for all of Palestine + Ramallah/Al-Bireh buildings from the Geofabrik extract (~2 min + routing network; `--buildings <governorate>` for another one) | `docker compose run --rm app python -m scripts.load_osm` |
 | Run all unit tests | `docker compose run --rm app pytest` |
 | Ask from the command line | `docker compose run --rm app python -m agent.cli "كم عدد الصيدليات في البيرة؟"` |
 | Run the 33 test questions → `tests/results.csv` | `docker compose run --rm app python -m scripts.run_eval` |
@@ -137,7 +139,7 @@ npm run dev        # http://localhost:5173 – reloads as you edit; /api is forw
 (e.g. to demo the "OSM unavailable" case). Put the GeoMOLG land-use layer URL in
 `arcgis.env.GEOMOLG_LANDUSE_URL` once you have confirmed it is publicly queryable
 (format: `https://…/arcgis/rest/services/…/MapServer/0`). While it is empty, land-use questions answer
-"not available in the pilot".
+"not available".
 
 ---
 

@@ -95,7 +95,7 @@ def test_boundary_saved_in_postgis(monkeypatch):
 
     def fake_nominatim(params):
         calls.append(params)
-        return [{"geojson": square}]
+        return [{"geojson": square, "category": "boundary", "type": "administrative", "addresstype": "town"}]
 
     monkeypatch.setattr(h, "_nominatim", fake_nominatim)
     loc = {"pcbs_code": "TEST-BOUNDARY", "name_en": "Test", "name_ar": "تجربة", "lat": 31.905, "lon": 35.205}
@@ -107,6 +107,20 @@ def test_boundary_saved_in_postgis(monkeypatch):
         assert again == first and len(calls) == 1  # second time it comes from PostGIS
     finally:
         db.query("DELETE FROM boundaries WHERE locality_key = 'TEST-BOUNDARY'")
+
+
+def test_only_town_outlines_are_taken():
+    """A bank, a street or the whole governorate near the town is NOT its outline (Bethlehem got a 10-dunam
+    polygon when the search text "Bethlehem, Palestine" matched things named "Palestine")."""
+    loc = {"name_en": "Bethlehem (Beit Lahm)", "name_ar": "بيت لحم"}
+    assert h._boundary_queries(loc) == ["Bethlehem", "Beit Lahm", "بيت لحم"]
+    assert not h._is_locality_outline({"category": "amenity", "type": "bank", "addresstype": "amenity"})
+    assert not h._is_locality_outline({"category": "highway", "type": "residential", "addresstype": "road"})
+    assert not h._is_locality_outline({"category": "boundary", "type": "administrative",
+                                       "addresstype": "state_district"})
+    assert h._is_locality_outline({"category": "boundary", "type": "administrative", "addresstype": "town"})
+    assert h._is_locality_outline({"category": "place", "type": "town", "addresstype": "town"})
+    assert h._is_locality_outline({"category": "landuse", "type": "residential", "addresstype": "suburb"})
 
 
 def test_per_1000():

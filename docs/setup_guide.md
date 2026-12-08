@@ -61,7 +61,7 @@ npx @modelcontextprotocol/inspector python -m docs_server.server
 
 1. Real data loaded (no yellow SAMPLE banner) – or say clearly that sample data are shown.
 2. `scripts.check_servers` passes.
-3. Save the OSM facilities of the pilot area: `docker compose run --rm app python -m scripts.load_osm`
+3. Save the OSM facilities and roads of all of Palestine (Geofabrik extract, a few minutes): `docker compose run --rm app python -m scripts.load_osm`
    (re-run until every type says "saved"; the public Overpass servers are often busy). Then ask the
    6 demo steps once before presenting.
 4. Demo (build prompt §14): report on Ramallah with 1 km health gap → «غيّر المسافة إلى 800 متر» →

@@ -41,7 +41,12 @@ def run_query(query: str, timeout=TIMEOUT_S) -> list[dict]:
         try:
             r = requests.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT}, timeout=timeout)
             r.raise_for_status()
-            elements = r.json()["elements"]      # a busy server may send an HTML page instead of JSON
+            data = r.json()                      # a busy server may send an HTML page instead of JSON
+            if "error" in data.get("remark", ""):
+                # the server stopped the query part-way (timeout / out of memory) and still answers
+                # "200 OK" with only SOME elements: never take that as the full answer
+                raise ValueError(data["remark"][:80])
+            elements = data["elements"]
         except (requests.RequestException, ValueError, KeyError) as e:
             problems.append(f"{url.split('/')[2]}: {type(e).__name__}")
             continue
@@ -51,14 +56,14 @@ def run_query(query: str, timeout=TIMEOUT_S) -> list[dict]:
     raise requests.RequestException("All Overpass servers failed (" + "; ".join(problems) + ")")
 
 
-def fetch_facilities(facility_type: str, bbox: tuple) -> list[dict]:
+def fetch_facilities(facility_type: str, bbox: tuple, timeout=TIMEOUT_S) -> list[dict]:
     """Facilities of one type inside bbox = (min_lat, min_lon, max_lat, max_lon), as points
     (nodes) and areas (ways/relations, with their bounding box in 'bounds')."""
     b = ",".join(f"{v:.6f}" for v in bbox)
     parts = "".join(f'node["{k}"="{v}"]({b});way["{k}"="{v}"]({b});relation["{k}"="{v}"]({b});'
                     for k, v in FACILITY_TAGS[facility_type])
     out = []
-    for el in run_query(f"[out:json][timeout:25];({parts});out center bb tags;"):
+    for el in run_query(f"[out:json][timeout:{timeout[1] + 5}];({parts});out center bb tags;", timeout):
         point = el.get("center") or ({"lat": el["lat"], "lon": el["lon"]} if "lat" in el else None)
         if not point:
             continue

@@ -1,0 +1,97 @@
+PalGIS Assistant - Demo questions
+=================================
+Open http://localhost:8000. Ask the questions in order: some follow the one before.
+[map] = do this on the map BEFORE asking.
+
+------------------------------------------------------------
+1) FACILITIES (OpenStreetMap)
+------------------------------------------------------------
+[map] Click on Al-Manara Square (centre of Ramallah).
+- ما هي المدارس المسجّلة ضمن 500 متر من هذه النقطة؟
+- ما أقرب مركز صحي أو مستشفى إلى هذه النقطة؟
+- ما أقرب 3 صيدليات إلى هذه النقطة؟
+- كم عدد الصيدليات في البيرة؟
+- اعرض المدارس في رام الله على الخريطة.
+- Show the parks and playgrounds in Al-Bireh.
+[map] Draw a rectangle on the map with the drawing tool.
+- كم عدد الحدائق والملاعب في المنطقة التي رسمتها؟
+
+------------------------------------------------------------
+2) SERVICE GAPS
+------------------------------------------------------------
+- حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي.
+- غيّر المسافة إلى 800 متر.          (follow-up: it remembers the place)
+- Which parts of Al-Bireh are more than 500 m from a school?
+
+------------------------------------------------------------
+3) POPULATION AND STATISTICS (PCBS)
+------------------------------------------------------------
+- كم عدد سكان البيرة عام 2021؟
+- ما هو العدد المتوقع لسكان رام الله في عام 2026؟   (shows the 2021 limit honestly)
+- أي التجمعين شهد نمواً سكانياً أكبر بين 2017 و2021: رام الله أم البيرة؟
+- ما نسبة السكان في الفئة العمرية 5–14 في رام الله حسب تعداد 2017؟   (governorate figure)
+- كم عدد طلبة المرحلة الأساسية في محافظة رام الله والبيرة للعام 2024/2025؟
+- What data is available in the system?
+
+------------------------------------------------------------
+4) RATES AND COMPARISONS (OSM + PCBS together)
+------------------------------------------------------------
+- كم عدد المدارس المسجّلة لكل 1000 نسمة في رام الله؟
+- قارن بين رام الله والبيرة من حيث عدد المرافق الصحية لكل 1000 نسمة.
+- Compare Ramallah and Al-Bireh in pharmacies per 1,000 residents.
+
+------------------------------------------------------------
+5) BUILDINGS AND ROADS
+------------------------------------------------------------
+- ما نسبة مساحة المباني من مساحة البيرة؟
+- ما طول الطرق في رام الله؟
+- How many mapped buildings are in Ramallah?
+[map] Click on a street.
+- اعرض المباني ضمن 100 متر من الشارع الأقرب إلى هذه النقطة.
+- كم مبنى يقع ضمن 50 متراً من شارع الإرسال؟
+
+------------------------------------------------------------
+6) FASTEST ROUTE (driving, estimated time)
+------------------------------------------------------------
+- ما أسرع طريق بالسيارة من دوار المنارة إلى بلدية البيرة؟
+- ما أسرع طريق من دوار المنارة إلى مستشفى رام الله الحكومي؟
+- What is the fastest route from Al-Manara Square to Ramallah Governmental Hospital?
+[map] Click a point, then ask:
+- ما أقرب مركز صحي بالسيارة من هذه النقطة؟
+[map] Press "🧭 مسار بين نقطتين", click A, then B, then press "احسب أسرع طريق".
+
+------------------------------------------------------------
+7) RULES AND REGULATIONS (documents / RAG, with source and page)
+------------------------------------------------------------
+- ما هي الارتدادات المطلوبة للبناء في منطقة سكن (أ)؟
+- ما هي النسبة المئوية المسموح بها للبناء في منطقة سكن (ب)؟
+- ما هي الوثائق المطلوبة للحصول على رخصة بناء؟
+- ما الاستعمالات المسموح بها في المنطقة التجارية؟
+- ما هي المتطلبات لترخيص بناء على أرض خالية في بلدية رام الله؟
+- What do the regulations say about the maximum number of floors in residential areas?
+
+------------------------------------------------------------
+8) REPORTS
+------------------------------------------------------------
+- أعطني تقريراً عن رام الله.
+- Give me a report on Al-Bireh.
+After any answer: press "📄 تقرير هذه الإجابة" (printable report with the map).
+
+------------------------------------------------------------
+9) HONESTY TESTS (it should NOT invent answers)
+------------------------------------------------------------
+- ما هي شروط ترخيص محطة وقود على سطح القمر؟      (not in the documents -> says so)
+- ما نسبة الشقق من المساكن المأهولة في البيرة عام 2017؟   (housing data not loaded)
+- أعطني تقريراً عن بيت لحم.                        (outside the pilot area)
+[map] Click a point, then:
+- ما هي المدارس ضمن 50 متراً من هذه النقطة؟         (says "no MAPPED schools", not "none exist")
+- ما هو استعمال الأرض في هذه النقطة حسب المخطط الهيكلي؟   (GeoMOLG not connected -> clear message)
+- ما الطريق الأسرع مشياً على الأقدام؟                (walking routes are out of scope)
+
+------------------------------------------------------------
+Tips for the demo
+------------------------------------------------------------
+- Switch the language with the English / العربية button: the answers, map and report follow.
+- Open «كيف حصلنا على هذه النتيجة؟» under an answer to show which tools and MCP servers were used.
+- Under rules answers, open «المصادر» to show the original document page.
+- The small box "PCBS data: to 2021" in the top bar explains the data limit.

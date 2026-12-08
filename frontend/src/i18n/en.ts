@@ -6,7 +6,7 @@ export const en = {
   // ---------------------------------------------------------------- app shell (top bar)
   appTitle: 'PalGIS Assistant',
   appSubtitle: 'Spatial answers about Palestinian localities',
-  pilotScope: 'Pilot: Ramallah & Al-Bireh',
+  coverageScope: 'West Bank & Gaza Strip',
   switchLanguage: 'العربية',
   switchLanguageShort: 'ع',
   switchLanguageLabel: 'Switch the interface to Arabic',
@@ -18,11 +18,11 @@ export const en = {
   loading: 'Loading…',
 
   // PCBS data-limits box (top bar)
-  dataNoticeBadge: 'PCBS data: to 2021',
+  dataNoticeBadge: 'PCBS data: projections to 2026',
   dataNoticeTitle: 'What the PCBS figures cover',
-  dataNoticePopulation: 'Locality population: PCBS publishes mid-year projections per locality only for 2017–2021.',
-  dataNoticeCensus: 'Census 2017 age groups: published for the whole Ramallah & Al-Bireh governorate, not per locality. Housing tables are not loaded.',
-  dataNoticeEnrolment: 'Basic-stage students: governorate level, school years 2023/24 and 2024/25.',
+  dataNoticePopulation: 'Locality population: PCBS mid-year projections per locality for 2017–2026, published in 2021 (before the war on Gaza).',
+  dataNoticeCensus: 'Census 2017 age groups: governorate level, loaded only for Ramallah & Al-Bireh so far. Housing tables are not loaded.',
+  dataNoticeEnrolment: 'Basic-stage students: governorate level, every governorate, 2022/23–2024/25 (Gaza to 2022/23).',
   answerReport: 'Report of this answer (print or save)',
   legendShow: 'Map key',
   legendHide: 'Hide the map key',
@@ -87,6 +87,8 @@ export const en = {
   // ---------------------------------------------------------------- OLD components (until Phases 3–5)
   // sidebar
   chooseLocality: 'Choose a locality',
+  searchLocality: 'Search for a locality…',
+  noLocalityFound: 'No locality with this name',
   radius: 'Radius around the chosen point: {r} m',
   showOnMap: 'Facility types on the map',
   makeReport: '📄 Report',
@@ -113,6 +115,10 @@ export const en = {
   callsSeconds: '{n} tool calls · {s} s',
   showReport: '📄 Show the report',
   logTime: 'Time',
+  logStep: 'Step',
+  logWhy: 'Why?',
+  savedResult: 'Saved result from {date} (the steps were not run again)',
+  recompute: 'Recompute',
   logServer: 'Server',
   logTool: 'Tool',
   logInputs: 'Inputs',

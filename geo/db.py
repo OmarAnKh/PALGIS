@@ -115,11 +115,46 @@ CREATE TABLE IF NOT EXISTS road_edges (
 CREATE TABLE IF NOT EXISTS road_nodes (
     fetch_key text NOT NULL REFERENCES feature_fetch ON DELETE CASCADE,
     id        bigint NOT NULL,
-    in_main   boolean NOT NULL,                  -- true = part of the biggest connected road network
+    in_main   boolean NOT NULL,                  -- true = part of a big connected road network (not a fragment)
     geom      geometry(Point, 4326) NOT NULL,
     PRIMARY KEY (fetch_key, id)
 );
 CREATE INDEX IF NOT EXISTS road_nodes_geom_idx ON road_nodes USING gist (geom);
+CREATE INDEX IF NOT EXISTS road_edges_geom_idx ON road_edges USING gist (geom);
+
+-- Outlines of the West Bank, the Gaza Strip and the 16 governorates (reference data from
+-- geo/data/palestine_regions.geojson, loaded by geo/palestine.py; NOT cleared by --clear-cache).
+CREATE TABLE IF NOT EXISTS regions (
+    key     text PRIMARY KEY,                    -- PS-WB, PS-GZ or GOV-<PCBS table id>
+    kind    text NOT NULL,                       -- region | governorate
+    name_ar text NOT NULL,
+    name_en text NOT NULL,
+    region  text NOT NULL,                       -- WB | GZ
+    geom    geometry(MultiPolygon, 4326) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS regions_geom_idx ON regions USING gist (geom);
+
+-- Saved answers (agent/answer_cache.py): one row per question MEANING, shared by all users, 7 days.
+-- Saved heavy steps (agent/step_cache.py): coverage gap, built-up, buildings near road, fastest route.
+-- Both are cleared by --clear-cache and are not part of the seed.
+CREATE TABLE IF NOT EXISTS answer_cache (
+    key           text PRIMARY KEY,              -- sha256 of the canonical meaning (+ map selection)
+    data_version  text NOT NULL,                 -- hash of data + prompt + tools: old rows are ignored
+    meaning       jsonb NOT NULL,
+    question      text NOT NULL,                 -- the first question that was asked (for checking)
+    language      text NOT NULL,
+    result        jsonb NOT NULL,                -- answer, new_map, model, tool_log, view
+    session_after jsonb NOT NULL,                -- study area, last distance, ... after the answer
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    hits          integer NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS step_cache (
+    key        text PRIMARY KEY,                 -- function name + sha256 of its inputs
+    step       text NOT NULL,
+    result     jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    hits       integer NOT NULL DEFAULT 0
+);
 """
 
 # One shared connection for the whole app. The app and the agent use it from different
@@ -206,6 +241,21 @@ def transaction():
             yield conn
 
 
+@contextmanager
+def separate_transaction():
+    """A transaction on a NEW connection, for long jobs (building the national road network takes
+    minutes): the shared connection stays free, so other users are not kept waiting."""
+    try:
+        conn = psycopg.connect(url(), row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_S)
+    except psycopg.OperationalError as e:
+        raise _unavailable(e) from e
+    try:
+        with conn.transaction():
+            yield conn
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------ command line
 def status() -> dict:
     info = one("SELECT postgis_full_version() AS postgis, version() AS postgres")
@@ -219,7 +269,8 @@ def status() -> dict:
 
 
 def clear_cache() -> None:
-    query("TRUNCATE boundaries, osm_fetch, facilities, feature_fetch, buildings, roads, road_edges, road_nodes")
+    query("TRUNCATE boundaries, osm_fetch, facilities, feature_fetch, buildings, roads, road_edges, road_nodes,"
+          " answer_cache, step_cache")
 
 
 if __name__ == "__main__":
@@ -227,7 +278,7 @@ if __name__ == "__main__":
     try:
         if "--clear-cache" in sys.argv:
             clear_cache()
-            print("Cleared cached boundaries and OSM facilities.")
+            print("Cleared cached boundaries, OSM data and saved answers/steps.")
         s = status()
     except DatabaseUnavailable as e:
         print(e)

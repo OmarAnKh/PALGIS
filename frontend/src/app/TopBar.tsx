@@ -36,7 +36,7 @@ export default function TopBar({ page, studyArea, sampleData }: Props) {
           <div className="min-w-0 leading-tight">
             <h1 className="font-sans text-base font-bold whitespace-nowrap" dir="ltr">{t('appTitle')}</h1>
             <p className="hidden truncate text-xs text-muted-foreground xl:block">
-              {t('appSubtitle')} · {t('pilotScope')}
+              {t('appSubtitle')} · {t('coverageScope')}
             </p>
           </div>
         </div>

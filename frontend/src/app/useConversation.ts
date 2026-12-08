@@ -43,7 +43,8 @@ export function useConversation() {
     reload: () => stateQuery.refetch(),
     busy,
     version,
-    ask: (question: string) => run('ask', () => api.ask(question, lang)),
+    /** refresh = true works the answer out again instead of using a saved one. */
+    ask: (question: string, refresh = false) => run('ask', () => api.ask(question, lang, refresh)),
     setLocality: (pcbsCode: string) => run('area', () => api.setLocality(pcbsCode)),
     setPoint: (lat: number, lon: number) => run('area', () => api.setPoint(lat, lon)),
     setPolygon: (geometry: object) => run('area', () => api.setPolygon(geometry)),

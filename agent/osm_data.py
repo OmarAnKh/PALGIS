@@ -15,7 +15,7 @@ import asyncio
 import requests
 
 from agent.mcp_hub import MCPHub, ServerUnavailable
-from geo import db, helpers
+from geo import db, helpers, palestine
 from geo.osm_fallback import FACILITY_TAGS, fetch_facilities
 
 FACILITY_TYPES = list(FACILITY_TAGS)
@@ -67,7 +67,9 @@ def _saved(facility_type: str, bbox: tuple, max_age_days: int | None) -> tuple[l
 
 
 def _save(key: str, facility_type: str, bbox: tuple, facilities: list[dict]) -> None:
-    """Replace the saved copy of this request (old facilities are deleted with it: ON DELETE CASCADE)."""
+    """Replace the saved copy of this request (old facilities are deleted with it: ON DELETE CASCADE).
+    Facilities outside Palestine are removed (palestine.clip_download), so "nearest" never answers
+    with a facility across the Green Line."""
     with db.transaction() as conn:
         conn.execute("DELETE FROM osm_fetch WHERE fetch_key = %(key)s", {"key": key})
         conn.execute(f"INSERT INTO osm_fetch (fetch_key, facility_type, bbox) VALUES (%(key)s, %(type)s, {BOX})",
@@ -79,6 +81,7 @@ def _save(key: str, facility_type: str, bbox: tuple, facilities: list[dict]) -> 
             [{"key": key, "osm_id": f.get("osm_id"), "type": f["type"], "subtype": f.get("subtype", ""),
               "name": f.get("name", ""), "name_en": f.get("name_en", ""), "bounds": f.get("bounds"),
               "lat": float(f["lat"]), "lon": float(f["lon"])} for f in facilities])
+    palestine.clip_download("facilities", key)
 
 
 # ------------------------------------------------------------------ fetching
@@ -136,12 +139,14 @@ async def get_facilities(hub: MCPHub, facility_type: str, bbox: tuple) -> tuple[
         source = "OSM MCP server" + (" + Overpass areas" if overpass is not None else " (areas unavailable)")
     facilities = helpers.dedupe_facilities(areas + nodes)  # areas first so they keep their bounds
     _save(_bbox_key(facility_type, bbox), facility_type, bbox, facilities)
-    return facilities, source
+    return _saved(facility_type, bbox, None)[0], source    # as saved: only those in Palestine
 
 
-def preload(facility_type: str, bbox: tuple) -> int:
-    """Download one facility type for a big area straight from Overpass and save it
-    (used by scripts/load_osm.py). Returns how many facilities were saved."""
-    facilities = helpers.dedupe_facilities(fetch_facilities(facility_type, bbox))
-    _save(_bbox_key(facility_type, bbox), facility_type, bbox, facilities)
-    return len(facilities)
+def preload(facility_type: str, bbox: tuple, facilities: list[dict] | None = None) -> int:
+    """Download one facility type for a big area straight from Overpass (or take the facilities
+    already downloaded) and save it (used by scripts/load_osm.py). Returns how many were saved."""
+    if facilities is None:
+        facilities = fetch_facilities(facility_type, bbox)
+    key = _bbox_key(facility_type, bbox)
+    _save(key, facility_type, bbox, helpers.dedupe_facilities(facilities))
+    return db.one("SELECT count(*) AS n FROM facilities WHERE fetch_key = %(key)s", {"key": key})["n"]

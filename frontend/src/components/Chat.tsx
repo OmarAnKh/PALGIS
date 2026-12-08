@@ -9,7 +9,7 @@ interface Props {
   messages: Message[]
   studyArea: StudyArea | null
   busy: boolean
-  onAsk: (question: string) => void
+  onAsk: (question: string, refresh?: boolean) => void
   onShowReport: (answerId: number | null) => void
 }
 
@@ -46,7 +46,8 @@ export default function Chat({ messages, studyArea, busy, onAsk, onShowReport }:
         )}
         {messages.map((m, i) => m.role === 'user'
           ? <div key={i} className="msg user" dir="auto">{m.content}</div>
-          : <AssistantMessage key={i} message={m} onShowReport={onShowReport} />)}
+          : <AssistantMessage key={i} message={m} onShowReport={onShowReport} busy={busy}
+                              onRefresh={() => onAsk(messages[i - 1]?.content ?? '', true)} />)}
         {busy && <div className="msg assistant thinking"><span className="spinner" /> {t('thinking')}</div>}
       </div>
       {studyArea && <p className="study-area muted small">{t('studyArea', {
@@ -68,11 +69,24 @@ export default function Chat({ messages, studyArea, busy, onAsk, onShowReport }:
   }
 }
 
-function AssistantMessage({ message, onShowReport }: { message: Message; onShowReport: (answerId: number | null) => void }) {
+interface AssistantProps {
+  message: Message
+  busy: boolean
+  onShowReport: (answerId: number | null) => void
+  onRefresh: () => void   // ask the same question again, without the saved result
+}
+
+function AssistantMessage({ message, busy, onShowReport, onRefresh }: AssistantProps) {
   const { t } = useI18n()
   return (
     <div className="msg assistant">
       {message.notice && <div className="notice">{message.notice}</div>}
+      {message.cached && (
+        <div className="notice">
+          ⚡ {t('savedResult', { date: message.cached.created })}{' '}
+          <button className="link-button" onClick={onRefresh} disabled={busy}>{t('recompute')}</button>
+        </div>
+      )}
       <div className="answer" dir="auto"><Markdown>{message.content}</Markdown></div>
       {!!message.citations?.length && <Citations items={message.citations} />}
       {message.report_id != null && (
@@ -118,7 +132,7 @@ function Citations({ items }: { items: Citation[] }) {
 
 /** Every tool call behind the answer (ERD N5: transparency). */
 function ToolLog({ entries, seconds }: { entries: ToolLogEntry[]; seconds?: number }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   return (
     <details className="tool-log">
       <summary>{t('howTitle')}</summary>
@@ -127,14 +141,19 @@ function ToolLog({ entries, seconds }: { entries: ToolLogEntry[]; seconds?: numb
         <table>
           <thead>
             <tr>
-              <th>{t('logTime')}</th><th>{t('logServer')}</th><th>{t('logTool')}</th>
+              <th>{t('logTime')}</th><th>{t('logStep')}</th><th>{t('logWhy')}</th>
               <th>{t('logInputs')}</th><th>{t('logResult')}</th><th>{t('logDuration')}</th>
             </tr>
           </thead>
           <tbody>
             {entries.map((e, i) => (
               <tr key={i}>
-                <td>{e.time}</td><td>{e.server}</td><td>{e.tool}</td>
+                <td>{e.time}</td>
+                <td>
+                  {pick(lang, e.step_ar, e.step_en) || e.tool}
+                  <div className="muted small" dir="ltr">{e.server} · {e.tool}</div>
+                </td>
+                <td dir="auto">{e.reason || pick(lang, e.why_ar, e.why_en)}</td>
                 <td dir="auto"><code>{e.inputs}</code></td><td dir="auto"><code>{e.result}</code></td>
                 <td>{e.duration_s}</td>
               </tr>

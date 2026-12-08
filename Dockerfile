@@ -31,6 +31,10 @@ COPY requirements.txt .
 RUN pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install -r requirements.txt
 
+# osmium cuts the Geofabrik OpenStreetMap extract for scripts/load_osm.py (geo/osm_extract.py).
+# A separate step after pip, so adding it does not reinstall the Python packages.
+RUN apt-get update  && apt-get install -y --no-install-recommends osmium-tool  && rm -rf /var/lib/apt/lists/*
+
 COPY . .
 # The built React app lives outside /app, because docker-compose mounts the project folder on /app
 COPY --from=frontend /frontend/dist /srv/frontend

@@ -10,12 +10,18 @@ import requests
 
 from agent import osm_data
 from agent.mcp_hub import ServerUnavailable
-from geo import db
+from geo import db, palestine
 
 BBOX = (32.500, 33.500, 32.510, 33.510)        # min_lat, min_lon, max_lat, max_lon
 INSIDE = (32.503, 33.503, 32.507, 33.507)      # a smaller box inside BBOX
 PARTLY = (32.505, 33.505, 32.520, 33.520)      # only partly inside BBOX
 HUB = SimpleNamespace(status={"osm": "ok"})
+
+
+@pytest.fixture(autouse=True)
+def no_clipping(monkeypatch):
+    """The test boxes are in the sea, outside Palestine: don't clip them away (tested in geo/tests)."""
+    monkeypatch.setattr(palestine, "clip_download", lambda kind, key: 0)
 
 
 def mcp_points(facility_type):

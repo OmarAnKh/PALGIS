@@ -256,10 +256,15 @@ def geocode(place: str, box: tuple) -> dict | None:
     return None
 
 
+MAX_OUTLINE_KM2 = 150   # bigger = a region, not a locality (the biggest town, Gaza city, is ~37 km2)
+
+
 def _is_near(geom: dict, lat: float, lon: float, max_m: float) -> bool:
-    """True if the point is inside the geometry or within max_m metres of it."""
-    row = one(f"SELECT ST_DWithin({metric('geom')}, {metric_point('%(lon)s', '%(lat)s')}, %(m)s) AS near",
-              {"geom": _gj(geom), "lat": lat, "lon": lon, "m": float(max_m)})
+    """True if the point is inside the geometry or within max_m metres of it, and the geometry is not
+    bigger than MAX_OUTLINE_KM2."""
+    row = one(f"""SELECT ST_DWithin({metric('geom')}, {metric_point('%(lon)s', '%(lat)s')}, %(m)s)
+                         AND ST_Area({metric('geom')}) <= %(max_m2)s AS near""",
+              {"geom": _gj(geom), "lat": lat, "lon": lon, "m": float(max_m), "max_m2": MAX_OUTLINE_KM2 * 1e6})
     return row["near"]
 
 
@@ -282,6 +287,29 @@ def _save_boundary(key: str, name_ar: str, result: dict) -> None:
            "geom": _gj(result["geometry"])})
 
 
+# Nominatim results that are the outline of a town, village or camp (not a street, a bank or a governorate)
+OUTLINE_CLASSES = {"boundary", "place"}
+TOO_BIG = {"country", "state", "state_district", "county", "region", "province"}
+
+
+def _is_locality_outline(hit: dict) -> bool:
+    if hit.get("addresstype") in TOO_BIG:
+        return False
+    return hit.get("category") in OUTLINE_CLASSES or (hit.get("category"), hit.get("type")) == ("landuse",
+                                                                                               "residential")
+
+
+def _boundary_queries(locality: dict) -> list[str]:
+    """Names to search: "Bethlehem (Beit Lahm)" -> "Bethlehem", "Beit Lahm"; then the Arabic name.
+    Only the name: "Bethlehem, Palestine" also found streets, banks and a university named "Palestine"."""
+    name_en = locality.get("name_en", "")
+    names = [name_en.split("(")[0].strip()]
+    if "(" in name_en:
+        names.append(name_en.split("(")[1].rstrip(") "))
+    names.append(locality.get("name_ar", ""))
+    return [n for n in dict.fromkeys(names) if n]
+
+
 def get_locality_boundary(locality: dict, fallback_radius_m: float = 2000) -> dict:
     """Locality polygon from OpenStreetMap Nominatim (saved in the PostGIS table `boundaries`).
 
@@ -295,10 +323,10 @@ def get_locality_boundary(locality: dict, fallback_radius_m: float = 2000) -> di
     lat, lon = float(locality["lat"]), float(locality["lon"])
     result = None
     try:
-        for q in (f"{locality['name_en']}, Palestine", locality["name_ar"]):
-            for hit in _nominatim({"q": q, "polygon_geojson": 1, "limit": 5}):
+        for q in _boundary_queries(locality):
+            for hit in _nominatim({"q": q, "polygon_geojson": 1, "limit": 5, "countrycodes": "ps"}):
                 geom = hit.get("geojson")
-                if geom and geom.get("type") in ("Polygon", "MultiPolygon") \
+                if _is_locality_outline(hit) and geom and geom.get("type") in ("Polygon", "MultiPolygon") \
                         and _is_near(geom, lat, lon, 2000):  # within 2 km of the PCBS point
                     result = {"geometry": geom, "source": "OpenStreetMap (Nominatim)", "approximate": False}
                     break

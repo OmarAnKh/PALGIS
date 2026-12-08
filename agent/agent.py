@@ -10,6 +10,7 @@ Flow of one question (ERD section 6.1): question + study area -> LLM -> tool cal
 results -> short answer in the session's language (Arabic or English). Map/table/chart data
 are left in session.view for the app.
 """
+import copy
 import json
 import os
 import time
@@ -19,12 +20,15 @@ from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.tools import StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool
 from langchain_groq import ChatGroq
+from pydantic import Field, create_model
 
+from agent import answer_cache, step_cache
 from agent.mcp_hub import MCPHub, ServerUnavailable
 from agent.prompts import SYSTEM_PROMPT
 from agent.session import Session
+from agent.tool_log import CURRENT_REASON
 from agent.tools import build_local_tools, dumps
 
 load_dotenv()
@@ -51,6 +55,30 @@ MESSAGES = {
            "no_answer": "I could not write an answer. Please rephrase the question."},
 }
 LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
+REASON_HELP = "One short sentence in the reply language: why this step is needed for the user's question."
+
+
+def with_reason(t: BaseTool) -> StructuredTool:
+    """The same tool with one more OPTIONAL argument, `reason`: the model says why it calls the tool, and
+    the tool log shows it («لماذا؟»). Optional, so a missing reason never makes a tool call fail (the log
+    then shows the fixed reason from agent/tool_reasons.py). `reason` is taken out before the tool runs."""
+    schema = t.args_schema
+    if isinstance(schema, dict):            # MCP tools describe their arguments as a JSON schema
+        schema = copy.deepcopy(schema)
+        schema.setdefault("properties", {})["reason"] = {"type": "string", "description": REASON_HELP}
+    else:                                   # our own @tool functions: a pydantic model
+        schema = create_model(f"{t.name}_with_reason", __base__=schema,
+                              reason=(str, Field(default="", description=REASON_HELP)))
+
+    async def run(reason: str = "", **kwargs):
+        # this call's own copy (each parallel tool call is a separate asyncio task)
+        token = CURRENT_REASON.set({"text": str(reason or "").strip()[:300], "used": False})
+        try:
+            return await t.ainvoke(kwargs)
+        finally:
+            CURRENT_REASON.reset(token)
+
+    return StructuredTool(name=t.name, description=t.description, args_schema=schema, coroutine=run)
 
 
 class PalGISAgent:
@@ -85,7 +113,7 @@ class PalGISAgent:
             for t in self.hub.tools.get(server, []):
                 if wanted is None or t.name in wanted:
                     tools.append(self._wrap_mcp_tool(server, t, S))
-        return tools
+        return [with_reason(t) for t in tools]
 
     # ------------------------------------------------------------ one question
     def _messages(self, S: Session, question: str) -> list:
@@ -126,12 +154,50 @@ class PalGISAgent:
                     continue
                 raise
 
-    def ask(self, S: Session, question: str) -> dict:
-        """Answer one question in S.language. Never raises: errors come back as a message."""
+    # ------------------------------------------------------------ saved answers
+    def _cache_key(self, S: Session, question: str) -> tuple:
+        """(key, data_version, meaning) of this question, or (None, None, None) = do not use saved answers."""
+        if not (self.api_key and step_cache.enabled()):
+            return None, None, None
+        try:
+            meaning = answer_cache.meaning_of(question, S.history, S.describe_area(), self.api_key)
+            key = answer_cache.key_for(meaning, S, question) if meaning else None
+            if not key:
+                return None, None, None
+            version = answer_cache.data_version(tuple(sorted(t.name for t in self.tools_for(S))))
+            return key, version, meaning
+        except Exception:   # noqa: BLE001 - saved answers are only an optimisation
+            return None, None, None
+
+    def _from_cache(self, S: Session, saved: dict, question: str, previous_layers, started: float) -> dict:
+        """Give back a saved answer as if it had just been worked out (no tools, no big model)."""
+        result = saved["result"]
+        answer_cache.restore(S, saved)
+        S.view = result.get("view") or {}
+        if not result.get("new_map") and previous_layers:
+            S.view["layers"] = previous_layers
+        hit = answer_cache.hit_entry(saved, S.language)
+        log = [hit] + list(result.get("tool_log") or [])
+        S.log.entries.extend(log)
+        S.history.append((question, result["answer"]))
+        return {"answer": result["answer"], "notice": "", "new_map": result.get("new_map", False),
+                "model": result.get("model", ""), "seconds": round(time.time() - started, 1), "tool_log": log,
+                "llm_tools": [], "view": S.view, "cached": {"created": saved["created"], "hits": saved["hits"]}}
+
+    def ask(self, S: Session, question: str, refresh: bool = False) -> dict:
+        """Answer one question in S.language. Never raises: errors come back as a message.
+        A question with the same meaning as one answered in the last 7 days gets the saved answer
+        (agent/answer_cache.py), unless refresh=True («إعادة الحساب»), which works it out again."""
         msg = MESSAGES[S.language]
         previous_layers = S.view.get("layers")
+        started = time.time()
+        key, version, meaning = self._cache_key(S, question)
+        before = answer_cache.session_state(S)
+        saved = answer_cache.lookup(key, version) if key and not refresh else None
+        if saved:
+            return self._from_cache(S, saved, question, previous_layers, started)
         S.view, n_log = {}, len(S.log.entries)
-        started, called = time.time(), []
+        called = []
         if not self.api_key:
             answer, model, notice = msg["no_key"], "", ""
         else:
@@ -149,8 +215,13 @@ class PalGISAgent:
         if S.view.get("citations"):
             S.view["citations"] = cited_passages(answer, S.view["citations"])
         S.history.append((question, answer))
-        return {"answer": answer, "notice": notice, "new_map": new_map, "model": model, "seconds": round(time.time() - started, 1),
-                "tool_log": S.log.entries[n_log:], "llm_tools": called, "view": S.view}
+        result = {"answer": answer, "notice": notice, "new_map": new_map, "model": model,
+                  "seconds": round(time.time() - started, 1), "tool_log": S.log.entries[n_log:],
+                  "llm_tools": called, "view": S.view}
+        if key and answer_cache.worth_saving(result, [m for lang in MESSAGES.values() for m in lang.values()]):
+            answer_cache.store(key, version, meaning, question, S.language, result,
+                               answer_cache.state_to_save(before, S, meaning, result))
+        return result
 
 
 def record_pcbs(S: Session, tool: str, result) -> None:

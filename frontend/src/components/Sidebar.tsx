@@ -3,8 +3,8 @@
 // The sample-data warning and the server status are now in the top bar.
 import { useEffect, useState } from 'react'
 import type { Busy } from '../app/useConversation'
-import { pick, TYPE_NAMES, useI18n } from '../i18n'
-import type { AppState, FacilityType, Meta } from '../types'
+import { governorateName, pick, TYPE_NAMES, useI18n } from '../i18n'
+import type { AppState, FacilityType, Locality, Meta } from '../types'
 
 interface Props {
   meta: Meta | null
@@ -23,6 +23,7 @@ export default function Sidebar({ meta, state, busy, shownTypes, onShownTypes, o
   const { t, lang } = useI18n()
   const savedRadius = state?.default_radius_m ?? 500
   const [radius, setRadius] = useState(savedRadius)
+  const [search, setSearch] = useState('')
   const area = state?.study_area
   const chosenCode = area?.kind === 'locality' ? area.locality?.pcbs_code ?? '' : ''
 
@@ -37,6 +38,8 @@ export default function Sidebar({ meta, state, busy, shownTypes, onShownTypes, o
     return () => clearTimeout(timer)
   }, [radius]) // only when the slider moves
 
+  const groups = groupLocalities(meta, search, chosenCode)
+
   function toggleType(type: FacilityType) {
     onShownTypes(shownTypes.includes(type) ? shownTypes.filter((x) => x !== type) : [...shownTypes, type])
   }
@@ -45,11 +48,17 @@ export default function Sidebar({ meta, state, busy, shownTypes, onShownTypes, o
     <aside className="sidebar">
       <label className="field">
         <span>{t('chooseLocality')}</span>
+        <input type="search" value={search} placeholder={t('searchLocality')}
+               onChange={(e) => setSearch(e.target.value)} />
         <select value={chosenCode} disabled={busy !== null}
                 onChange={(e) => e.target.value && onLocality(e.target.value)}>
-          <option value="">—</option>
-          {meta?.localities.map((loc) => (
-            <option key={loc.pcbs_code} value={loc.pcbs_code}>{pick(lang, loc.name_ar, loc.name_en)}</option>
+          <option value="">{groups.length ? '—' : t('noLocalityFound')}</option>
+          {groups.map(([governorate, items]) => (
+            <optgroup key={governorate} label={governorateName(lang, governorate)}>
+              {items.map((loc) => (
+                <option key={loc.pcbs_code} value={loc.pcbs_code}>{pick(lang, loc.name_ar, loc.name_en)}</option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </label>
@@ -78,4 +87,26 @@ export default function Sidebar({ meta, state, busy, shownTypes, onShownTypes, o
       <p className="muted small">{t('credits')}</p>
     </aside>
   )
+}
+
+
+/** Arabic/English text simplified for searching: no diacritics, one form of alef / ta marbuta / ya. */
+function simple(text: string): string {
+  return text.toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[-'’]/g, ' ').trim()
+}
+
+/** The localities whose Arabic or English name contains the search text, grouped by governorate
+ *  (in the order of meta.governorates: north to south, then Gaza). The chosen one is always kept. */
+function groupLocalities(meta: Meta | null, search: string, chosenCode: string): [string, Locality[]][] {
+  const query = simple(search)
+  const order = (meta?.governorates ?? []).map((g) => g.name_ar)
+  const groups = new Map<string, Locality[]>(order.map((name) => [name, []]))
+  for (const loc of meta?.localities ?? []) {
+    const match = !query || simple(loc.name_ar).includes(query) || simple(loc.name_en).includes(query)
+    if (!match && loc.pcbs_code !== chosenCode) continue
+    if (!groups.has(loc.governorate)) groups.set(loc.governorate, [])
+    groups.get(loc.governorate)!.push(loc)
+  }
+  return [...groups.entries()].filter(([, items]) => items.length > 0)
 }

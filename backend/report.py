@@ -5,9 +5,11 @@ self-contained and prints on one A4 page (use the browser's "Print -> Save as PD
 `r` is the report dict made by the locality_report tool (agent/tools.py, build_report).
 """
 import base64
+import csv
 import html
 import io
 from datetime import date
+from pathlib import Path
 
 import matplotlib
 
@@ -19,7 +21,10 @@ from matplotlib.path import Path as DrawPath  # noqa: E402
 from agent.osm_data import NAMES_AR, NAMES_EN  # noqa: E402
 
 COLORS = {"schools": "#1f77b4", "health": "#d62728", "pharmacies": "#2ca02c", "parks": "#2d6a2d"}
-GOVERNORATES_EN = {"رام الله والبيرة": "Ramallah & Al-Bireh"}
+# Arabic governorate name -> English (the 16 governorates in pcbs_server/data/governorates.csv)
+with open(Path(__file__).resolve().parent.parent / "pcbs_server" / "data" / "governorates.csv",
+          encoding="utf-8-sig") as _f:
+    GOVERNORATES_EN = {row["name_ar"]: row["name_en"] for row in csv.DictReader(_f)}
 
 # Every text on the page, in both languages
 LABELS = {
@@ -45,7 +50,7 @@ LABELS = {
         "sample": "⚠️ تحتوي هذه الصفحة على بيانات تجريبية (SAMPLE) وليست أرقاماً رسمية من الجهاز المركزي للإحصاء "
                   "الفلسطيني.",
         "map_title": "المرافق المسجّلة وفجوة التغطية الصحية (بالأحمر)",
-        "chart_title": "تطور عدد السكان 2017–2021", "chart_note": "إسقاطات منتصف العام (الجهاز المركزي للإحصاء الفلسطيني)",
+        "chart_title": "تطور عدد السكان 2017–2026", "chart_note": "إسقاطات منتصف العام (الجهاز المركزي للإحصاء الفلسطيني)",
         "year": "السنة", "people": "عدد السكان",
     },
     "en": {
@@ -75,7 +80,7 @@ LABELS = {
         "sample": "⚠️ This page contains SAMPLE data, not official figures from the Palestinian Central Bureau "
                   "of Statistics.",
         "map_title": "Mapped facilities and health coverage gap (red)",
-        "chart_title": "Population 2017–2021", "chart_note": "PCBS mid-year projections",
+        "chart_title": "Population 2017–2026", "chart_note": "PCBS mid-year projections",
         "year": "Year", "people": "Population",
     },
 }

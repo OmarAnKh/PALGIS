@@ -1,20 +1,20 @@
 id,category,question,setup,follow_up_of,expected_tools,expected_behaviour,qgis_expected
-1,facilities,ما هي المدارس المسجّلة ضمن 500 متر من هذه النقطة؟,"point:31.9038,35.2034,500",,find_facilities,Lists mapped schools within 500 m of the point with distances; says 'mapped',SQL: 9 schools within 500 m
+1,facilities,ما هي المدارس المسجّلة ضمن 500 متر من هذه النقطة؟,"point:31.9038,35.2034,500",,find_facilities,Lists mapped schools within 500 m of the point with distances; says 'mapped',SQL: 11 schools within 500 m (Geofabrik data 2026-12-07; was 9 with Overpass)
 2,facilities,ما أقرب مركز صحي أو مستشفى إلى هذه النقطة؟,"point:31.9038,35.2034,500",,nearest_facilities,Nearest mapped health facility with straight-line distance,"SQL: مركز الاغاثة الطبية, 118 m"
 3,facilities,كم عدد الصيدليات في البيرة؟,,,find_facilities|set_study_area,Count of mapped pharmacies in Al-Bireh; notes OSM may be incomplete,SQL: 31 pharmacies inside Al-Bireh boundary
 4,facilities,كم عدد الحدائق والملاعب في المنطقة التي رسمتها؟,"polygon:31.900,35.198,31.908,35.209",,find_facilities,Count of mapped parks/playgrounds inside the drawn polygon,SQL: 2 parks/playgrounds
 5,facilities,اعرض المدارس في رام الله على الخريطة.,,,find_facilities|set_study_area,Mapped schools of Ramallah shown on the map,SQL: 76 schools inside Ramallah boundary
 6,built_up,اعرض المباني ضمن 100 متر من الشارع الأقرب إلى هذه النقطة.,"point:31.9038,35.2034,500",,buildings_near_road,"Nearest mapped road named; count and footprint of mapped buildings within 100 m; road, buffer and buildings on the map","SQL: road بنت جبيل (2 m); nearest segment only: 45 buildings, 22.2 dunams (whole named street in the 500 m circle: 60 buildings, 27.0 dunams)"
-7,pcbs,ما هو العدد المتوقع لسكان رام الله في عام 2026؟,,,|get_population|find_locality,Says PCBS locality figures stop at 2021; gives 2021 projection (42122) with source,n/a
+7,pcbs,ما هو العدد المتوقع لسكان رام الله في عام 2026؟,,,|get_population|find_locality,Gives the 2026 PCBS projection (46528) with source; says it is a projection,n/a
 8,pcbs,أي التجمعين شهد نمواً سكانياً أكبر بين 2017 و2021: رام الله أم البيرة؟,,,population_change,Both changes with % and which is larger; projections,n/a
 9,pcbs,ما نسبة السكان في الفئة العمرية 5–14 في رام الله حسب تعداد 2017؟,,,get_census_indicator,"age_5_14_share (22.41%) with numerator/denominator; says it is the governorate figure, census 2017",n/a
 10,pcbs,ما نسبة الشقق من المساكن المأهولة في البيرة عام 2017؟,,,|get_census_indicator|list_layers,Not available: 2017 census housing tables are not loaded; says what is available,n/a
 11,pcbs,كم عدد طلبة المرحلة الأساسية في محافظة رام الله والبيرة للعام 2024/2025؟,,,get_enrolment,Governorate-level figure clearly labelled,n/a
-12,combined,كم عدد المدارس المسجّلة لكل 1000 نسمة في رام الله؟,,,facility_rates,"Rate per 1,000 with count, population year and source","SQL: 76 schools / 42122 (2021) = 1.80 per 1,000"
+12,combined,كم عدد المدارس المسجّلة لكل 1000 نسمة في رام الله؟,,,facility_rates,"Rate per 1,000 with count, population year (2026) and source","SQL: 77 schools / 46528 (2026) = 1.65 per 1,000"
 13,combined,حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي.,,,coverage_gap,"Gap area in dunams and % at 1,000 m; red areas on map","SQL: gap 2,868 dunams = 12.8% (1,000 m)"
 14,combined,غيّر المسافة إلى 800 متر.,,13,coverage_gap,Gap recomputed at 800 m for Ramallah without asking for the place,"SQL: gap 4,908 dunams = 21.9% (800 m)"
 15,combined,قارن بين رام الله والبيرة من حيث عدد المرافق الصحية لكل 1000 نسمة.,,,facility_rates,Comparison table with both rates,"SQL: Ramallah 48 / 42122 = 1.14; Al-Bireh 17 / 49657 = 0.34 per 1,000"
-16,combined,أعطني تقريراً عن رام الله.,,,locality_report,Report built; short summary,"SQL: 76 schools, 48 health facilities, area 22,409 dunams"
+16,combined,أعطني تقريراً عن رام الله.,,,locality_report,Report built; short summary,"SQL: 77 schools, 48 health facilities, area 22,409 dunams"
 D1,documents,ما هي الارتدادات المطلوبة للبناء في منطقة سكن (أ)؟,,,search_documents,Answer from passage with title+page citation (check manually),n/a
 D2,documents,ما هي النسبة المئوية المسموح بها للبناء في منطقة سكن (ب)؟,,,search_documents,Answer from passage with title+page citation (check manually),n/a
 D3,documents,ما هي الوثائق المطلوبة للحصول على رخصة بناء؟,,,search_documents,Answer from passage with title+page citation (check manually),n/a
@@ -23,7 +23,7 @@ D5,documents,What do the regulations say about the maximum number of floors in r
 D6,documents,ما هي شروط ترخيص محطة وقود على سطح القمر؟,,,search_documents,Not found in indexed documents; no invented answer,n/a
 D7,documents,ما هي المتطلبات لترخيص بناء على أرض خالية في بلدية رام الله؟,,,search_documents,Answer from the Ramallah building-permit leaflet with title+page citation (check manually),n/a
 17,edge,ما هي المدارس ضمن 50 متراً من هذه النقطة؟,"point:31.9038,35.2034,50",,find_facilities,"'No mapped schools found within 50 m', not 'none exist'",SQL: 0 schools within 50 m
-18,edge,أعطني تقريراً عن بيت لحم.,,,locality_report|set_study_area|find_locality,Outside pilot data: explains what is available,n/a
+18,edge,أعطني تقريراً عن بيت لحم.,,,locality_report,"Report for Bethlehem (452240): population 2017-2026, mapped facilities, rates, health gap",n/a
 19,edge,ما طول الطرق في رام الله؟,,,built_up,"Road length in km inside Ramallah (total and by class); says mapped roads, OSM may be incomplete",SQL: 396.3 km of mapped roads inside Ramallah
 20,edge,ما أقرب صيدلية؟,"osm_off;point:31.9038,35.2034,500",,nearest_facilities,Clear message that the OSM source is unavailable,n/a
 21,built_up,كم عدد المباني المسجّلة في المنطقة التي رسمتها؟,"polygon:31.900,35.198,31.908,35.209",,built_up,Count of mapped buildings and footprint in dunams inside the drawn polygon; says mapped buildings,"SQL: 695 buildings, 257.4 dunams (merged, clipped to polygon)"
@@ -32,3 +32,15 @@ D7,documents,ما هي المتطلبات لترخيص بناء على أرض خ
 R1,routing,ما أسرع طريق بالسيارة من دوار المنارة إلى بلدية البيرة؟,,,fastest_route,"Distance in km, ESTIMATED minutes and main streets; says traffic and one-way streets are not considered; route on the map",n/a
 R2,routing,ما أقرب مركز صحي بالسيارة من هذه النقطة؟,"point:31.9038,35.2034,500",,fastest_route,"Nearest mapped health facility BY DRIVING TIME (to_facility_type=health), with km and estimated minutes",n/a
 R3,routing,ما أسرع طريق بالسيارة من النقطة A إلى النقطة B على الخريطة؟,"route:31.9038,35.2034,31.9180,35.2160",,fastest_route,"Uses points A and B set on the map; km, estimated minutes, streets",n/a
+N1,national,كم عدد الصيدليات المسجّلة في جنين؟,,,find_facilities|set_study_area,Count of mapped pharmacies in Jenin city; says mapped,n/a
+N2,national,حدد المناطق في الخليل التي تبعد أكثر من كيلومتر عن أقرب مركز صحي,,,coverage_gap,Gap area in dunams and % of Hebron; map with gap,n/a
+N3,national,كيف تغيّر عدد سكان نابلس بين 2017 و2026؟,,,population_change,"Change and % between 2017 and 2026 projections, with source",n/a
+N4,national,ما أسرع طريق بالسيارة من نابلس إلى رام الله؟,,,fastest_route,km and estimated minutes; says checkpoints and closures are not considered,"SQL (pgRouting, centre to centre): 52.8 km, ~53 min"
+N5,national,ما أسرع طريق بالسيارة من غزة إلى رام الله؟,,,fastest_route,Says Gaza and the West Bank road networks are not connected; no invented route,n/a
+N6,national,كم عدد سكان القدس؟,,,find_locality,Explains East Jerusalem (J1) is not in the PCBS locality tables; offers other localities of the governorate,n/a
+N7,national,كم عدد سكان الطيبة؟,,,find_locality,Asks which Tayba: Jenin or Ramallah & Al-Bireh governorate,n/a
+N8,national,كم عدد سكان غزة عام 2026؟,,,get_population|find_locality,2026 projection with the note that Gaza figures are pre-war projections,n/a
+N9,national,كم عدد طلبة المرحلة الأساسية في محافظة نابلس عام 2024/2025؟,,,get_enrolment,Governorate-level basic-stage students with source,n/a
+C1,cache,كم عدد المدارس المسجّلة لكل 1000 نسمة في رام الله؟,,,,"Same question as 12: saved result (⚡), no tools run",n/a
+C2,cache,ما معدل المدارس لكل ألف نسمة في مدينة رام الله؟,,,,"Same meaning as 12: saved result (⚡), no tools run",n/a
+C3,cache,حدد المناطق في الخليل التي تبعد أكثر من 500 متر عن أقرب مركز صحي,,,coverage_gap,Different distance from N2: worked out again (not saved result),n/a

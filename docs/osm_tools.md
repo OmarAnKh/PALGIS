@@ -5,7 +5,7 @@ Server: `jagan-shanmugam/open-streetmap-mcp`, PyPI `osm-mcp-server` **0.1.1**, s
 
 | Tool | Arguments | Used by PalGIS? |
 |---|---|---|
-| `geocode_address` | address | **Yes – place names in route questions** (`fastest_route`; only results inside the pilot area are kept; Nominatim limited to the pilot area is the fallback). Not for locality boundaries (they need `polygon_geojson=1`, which this tool does not request) |
+| `geocode_address` | address | **Yes – place names in route questions** (`fastest_route`; only results inside Palestine are kept; Nominatim limited to Palestine is the fallback). Not for locality boundaries (they need `polygon_geojson=1`, which this tool does not request) |
 | `reverse_geocode` | latitude, longitude | No |
 | `find_nearby_places` | latitude, longitude, radius, categories, limit | No – nodes only, and it truncates to `limit` before filtering |
 | `search_category` | category, min/max latitude/longitude, subcategories | **Yes – all facility lookups** |
@@ -56,5 +56,5 @@ Every call still appears in the tool log.
 Nominatim: own User-Agent, ≤ 1 request/second, results cached (PostGIS table `boundaries`).
 Overpass: own User-Agent, results saved in PostGIS (tables `osm_fetch` + `facilities`) and reused for 7 days for
 any area inside a saved download; older saved data are used when OpenStreetMap cannot be reached.
-`python -m scripts.load_osm` saves the whole pilot area at once (run it before a demo). Attribution
+`python -m scripts.load_osm` saves facilities and roads for all of Palestine from the Geofabrik extract (run it before a demo). Attribution
 "© OpenStreetMap contributors" is always shown on the map and in the report.

@@ -37,14 +37,22 @@ def test_agent_loop_logs_tools_and_fills_view(postgis, hub, monkeypatch):
     hub.status["osm"] = "ok"  # pretend OSM is up (facilities are faked above)
     script = iter([
         AIMessage("", tool_calls=[{"name": "set_study_area", "args": {"locality_name": "رام الله"}, "id": "1"}]),
-        AIMessage("", tool_calls=[{"name": "coverage_gap", "args": {"facility_type": "health"}, "id": "2"},
-                                  {"name": "get_population", "args": {"pcbs_code": "301810", "year": 2021},
-                                   "id": "3"}]),
+        AIMessage("", tool_calls=[{"name": "coverage_gap", "args": {"facility_type": "health", "reason": "سبب الفجوة"},
+                                   "id": "2"},
+                                  {"name": "get_population", "args": {"pcbs_code": "301810", "year": 2021,
+                                                                      "reason": "سبب السكان"}, "id": "3"}]),
         AIMessage("إجابة تجريبية"),
     ])
     monkeypatch.setattr(A, "ChatGroq", lambda **kw: FakeLLM(messages=script))
     S = Session()
     res = A.PalGISAgent(hub).ask(S, "حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي")
+    # two tool calls in ONE model message (run at the same time): each step keeps its own reason
+    by_tool = {e["tool"]: e for e in res["tool_log"]}
+    assert by_tool["get_population"]["reason"] == "سبب السكان"
+    gap_call = [e for e in res["tool_log"] if e["reason"] == "سبب الفجوة"]
+    assert len(gap_call) == 1 and gap_call[0]["tool"] != "get_population"   # first step of coverage_gap only
+    assert by_tool["find_locality"]["reason"] == ""                       # no reason given: fixed one shown
+    assert all(e["why_ar"] and e["why_en"] and e["step_en"] for e in res["tool_log"])
     hub.status["osm"] = "disabled"
     assert res["answer"] == "إجابة تجريبية"
     assert res["llm_tools"] == ["set_study_area", "coverage_gap", "get_population"]

@@ -32,8 +32,8 @@ PASSAGE_WORDS = 120       # words of each cited passage sent to the model
 LANGUAGE_NAMES = {"ar": "Arabic (clear Modern Standard Arabic)", "en": "English"}
 
 REPORT_SYSTEM_PROMPT = """You write the narrative part of a one-page decision-support report for PalGIS
-Assistant, a tool that answers planning questions about Palestinian localities (pilot: Ramallah and
-Al-Bireh). The readers are municipal planners and decision makers who are not GIS experts. The report is
+Assistant, a tool that answers planning questions about Palestinian localities in the West Bank and the
+Gaza Strip. The readers are municipal planners and decision makers who are not GIS experts. The report is
 printed and shared, so it must be accurate, neutral and traceable to its data.
 
 YOU RECEIVE
@@ -55,6 +55,8 @@ NUMBERS (the most important rule)
 - Never read, count or estimate numbers from the map image.
 - Give every figure its unit. Give every PCBS figure its year and type (census, projection, or
   governorate-level), for example "39,224 residents (PCBS projection, 2021)".
+- Gaza Strip: if FACTS carry a note that PCBS figures are pre-war projections or that OpenStreetMap may not
+  show the current situation, repeat it once in data_notes.
 
 THE MAP IMAGE
 - Use it only to describe the spatial pattern in words: where features are concentrated or sparse, where

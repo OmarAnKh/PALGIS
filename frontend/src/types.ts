@@ -14,8 +14,15 @@ export interface Locality {
   lon: number
 }
 
+export interface Governorate {
+  name_ar: string
+  name_en: string
+  region: 'WB' | 'GZ'   // West Bank or Gaza Strip
+}
+
 export interface Meta {
   localities: Locality[]
+  governorates: Governorate[]
   facility_types: FacilityType[]
   default_gap_m: Record<FacilityType, number>
   sample_data: boolean
@@ -157,6 +164,11 @@ export interface ToolLogEntry {
   inputs: string
   result: string
   duration_s: number
+  reason?: string     // the model's own reason for this step (in the answer's language), may be ""
+  why_ar?: string     // fixed reason for this step (agent/tool_reasons.py), shown when there is no reason
+  why_en?: string
+  step_ar?: string    // plain name of the step
+  step_en?: string
 }
 
 export interface Message {
@@ -169,6 +181,7 @@ export interface Message {
   has_report?: boolean
   report_id?: number   // this answer's report: GET /api/report/answer/{report_id}
   language?: Lang
+  cached?: { created: string; hits: number } | null   // the answer is a saved result (agent/answer_cache.py)
 }
 
 export interface View {

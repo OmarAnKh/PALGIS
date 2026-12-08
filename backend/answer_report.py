@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 
 from backend import report as locality_report
 from backend.report import COLORS, GOVERNORATES_EN, _plot_geom, _png, _polygons
+from geo import palestine
 
 e = html.escape
 
@@ -35,7 +36,7 @@ LABELS = {
         "col_name": "الاسم", "col_type": "النوع", "col_distance": "المسافة", "col_indicator": "المؤشر",
         "col_value": "القيمة", "col_locality": "التجمع", "col_count": "العدد", "col_population": "السكان",
         "col_year": "السنة", "col_per_1000": "لكل 1000", "col_unit": "الوحدة", "col_type_data": "نوع البيانات",
-        "col_source": "المصدر", "col_step": "الخطوة", "col_result": "النتيجة", "metres": "{d} م",
+        "col_source": "المصدر", "col_step": "الخطوة", "col_why": "لماذا؟", "col_result": "النتيجة", "metres": "{d} م",
         "unnamed": "بدون اسم", "more": "… و{n} صفاً آخر.",
         "nearest_title": "أقرب المرافق المسجّلة", "facilities_title": "المرافق المسجّلة في المنطقة",
         "gap_title": "فجوة التغطية ({d} م)", "rates_title": "المرافق لكل 1000 نسمة", "built_title": "المباني والطرق",
@@ -59,7 +60,8 @@ LABELS = {
         "legend_buildings": "المباني", "legend_roads": "الطرق", "legend_buffer": "المسافة حول الطريق",
         "legend_point": "النقطة المختارة", "growth": "التغير السكاني %",
         "locality_report": "التقرير الكامل للتجمع",
-        "legend_localities": "التجمعات المذكورة في الإجابة", "legend_pilot": "تجمعات المشروع التجريبي",
+        "legend_localities": "التجمعات المذكورة في الإجابة", "legend_all": "تجمعات الجهاز المركزي للإحصاء",
+        "legend_outline": "الضفة الغربية وقطاع غزة",
         "legend_route": "أسرع طريق", "legend_start": "البداية (A)", "legend_end": "النهاية (B)",
         "route_title": "أسرع طريق بالسيارة: {km} كم، حوالي {min} دقيقة (زمن تقديري)",
         "col_street": "الشارع", "col_km": "كم", "unnamed_road": "طريق بدون اسم",
@@ -89,7 +91,7 @@ LABELS = {
         "col_name": "Name", "col_type": "Type", "col_distance": "Distance", "col_indicator": "Indicator",
         "col_value": "Value", "col_locality": "Locality", "col_count": "Count", "col_population": "Population",
         "col_year": "Year", "col_per_1000": "Per 1,000", "col_unit": "Unit", "col_type_data": "Data type",
-        "col_source": "Source", "col_step": "Step", "col_result": "Result", "metres": "{d} m",
+        "col_source": "Source", "col_step": "Step", "col_why": "Why?", "col_result": "Result", "metres": "{d} m",
         "unnamed": "Unnamed", "more": "… and {n} more rows.",
         "nearest_title": "Nearest mapped facilities", "facilities_title": "Mapped facilities in the area",
         "gap_title": "Coverage gap ({d} m)", "rates_title": "Facilities per 1,000 residents",
@@ -114,7 +116,8 @@ LABELS = {
         "legend_buildings": "Buildings", "legend_roads": "Roads", "legend_buffer": "Distance around the road",
         "legend_point": "Chosen point", "growth": "Population change %",
         "locality_report": "Full locality report",
-        "legend_localities": "Localities in the answer", "legend_pilot": "Pilot localities",
+        "legend_localities": "Localities in the answer", "legend_all": "PCBS localities",
+        "legend_outline": "West Bank and Gaza Strip",
         "legend_route": "Fastest route", "legend_start": "Start (A)", "legend_end": "End (B)",
         "route_title": "Fastest driving route: {km} km, about {min} minutes (estimated time)",
         "col_street": "Street", "col_km": "km", "unnamed_road": "Unnamed road",
@@ -206,22 +209,38 @@ def _localities() -> list[dict]:
         return [{**r, "lat": float(r["lat"]), "lon": float(r["lon"])} for r in csv.DictReader(f)]
 
 
+def _outline_rings() -> list[list]:
+    """The West Bank and Gaza outlines as lists of [lon, lat] rings (empty if PostGIS is down)."""
+    try:
+        geom = palestine.outline()
+    except Exception:   # no database: the map still shows the locality points
+        return []
+    polygons = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+    return [ring for polygon in polygons for ring in polygon[:1]]   # outer rings only
+
+
 def overview_map(snap: dict, lang: str) -> str:
     """For an answer with nothing on the map (PCBS figures, documents...): the localities the answer is
-    about (from its PCBS rows), or all pilot localities, so every report still has a map."""
+    about (from its PCBS rows) on the outline of Palestine, or all PCBS localities, so every report has a map."""
     L, places = LABELS[lang], _localities()
     codes = {s.get("pcbs_code") for s in snap["view"].get("stats") or []}
     chosen = [p for p in places if p["pcbs_code"] in codes]
-    label = L["legend_localities"] if chosen else L["legend_pilot"]
-    chosen = chosen or places
     fig, ax = plt.subplots(figsize=(6.2, 4.8))
-    ax.scatter([p["lon"] for p in chosen], [p["lat"] for p in chosen], s=90, color="#1f5fbf",
-               edgecolors="white", zorder=4, label=label)
-    for p in chosen:
-        ax.annotate(_pick(lang, p["name_ar"], p["name_en"]), (p["lon"], p["lat"]), fontsize=8, ha="center",
-                    va="bottom", xytext=(0, 9), textcoords="offset points")
-    lons, lats = [p["lon"] for p in places], [p["lat"] for p in places]
-    ax.set_xlim(min(lons) - 0.03, max(lons) + 0.03), ax.set_ylim(min(lats) - 0.025, max(lats) + 0.025)
+    for i, ring in enumerate(_outline_rings()):
+        ax.plot([c[0] for c in ring], [c[1] for c in ring], color="#777", linewidth=0.8, zorder=2,
+                label=L["legend_outline"] if i == 0 else None)
+    ax.scatter([p["lon"] for p in places], [p["lat"] for p in places], s=4, color="#9aa7b8", zorder=3,
+               label=None if chosen else L["legend_all"])
+    if chosen:
+        ax.scatter([p["lon"] for p in chosen], [p["lat"] for p in chosen], s=90, color="#1f5fbf",
+                   edgecolors="white", zorder=4, label=L["legend_localities"])
+        for p in chosen:
+            ax.annotate(_pick(lang, p["name_ar"], p["name_en"]), (p["lon"], p["lat"]), fontsize=8,
+                        ha="center", va="bottom", xytext=(0, 9), textcoords="offset points")
+    frame = chosen or places
+    lons, lats = [p["lon"] for p in frame], [p["lat"] for p in frame]
+    pad = 0.05   # degrees around the points
+    ax.set_xlim(min(lons) - pad, max(lons) + pad), ax.set_ylim(min(lats) - pad, max(lats) + pad)
     ax.set_aspect(1 / 0.848)
     ax.set_xticks([]), ax.set_yticks([])
     ax.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.02), frameon=False)
@@ -402,10 +421,16 @@ def citations_block(snap: dict, lang: str) -> str:
 
 def method_block(snap: dict, lang: str) -> str:
     L = LABELS[lang]
-    rows = [[f"{s['server']} · {s['tool']}", str(s.get("result", ""))[:140]] for s in snap.get("tool_log", [])]
+    rows = []
+    for s in snap.get("tool_log", []):
+        step = _pick(lang, s.get("step_ar", ""), s.get("step_en", "")) or s["tool"]
+        # the model's reason (in the answer's language) or the fixed one (agent/tool_reasons.py)
+        why = s.get("reason") if s.get("reason") and snap.get("language", lang) == lang else ""
+        why = why or _pick(lang, s.get("why_ar", ""), s.get("why_en", ""))
+        rows.append([f"{step} ({s['server']} · {s['tool']})", why, str(s.get("result", ""))[:140]])
     if not rows:
         return ""
-    return f"<h3>{e(L['method'])}</h3>" + _table([L["col_step"], L["col_result"]], rows, L)
+    return f"<h3>{e(L['method'])}</h3>" + _table([L["col_step"], L["col_why"], L["col_result"]], rows, L)
 
 
 def area_text(area: dict | None, lang: str) -> str:

@@ -14,7 +14,7 @@ import json
 import requests
 
 from agent.mcp_hub import ServerUnavailable
-from geo import db
+from geo import db, palestine
 from geo.osm_fallback import fetch_buildings, fetch_roads
 
 KINDS = ("buildings", "roads")
@@ -40,8 +40,9 @@ def saved(kind: str, bbox: tuple, max_age_days: int | None) -> dict | None:
         ORDER BY fetched_at DESC LIMIT 1""", {"kind": kind, "days": max_age_days, **_box_params(bbox)})
 
 
-def save(kind: str, bbox: tuple, features: list[dict]) -> str:
-    """Save one download (replacing the same request). Returns its fetch_key."""
+def save(kind: str, bbox: tuple, features: list[dict], clip: bool = False) -> str:
+    """Save one download (replacing the same request). Returns its fetch_key.
+    clip=True (roads from OpenStreetMap): keep only the roads in Palestine, cut at the outline."""
     key = _key(kind, bbox)
     with db.transaction() as conn:
         conn.execute("DELETE FROM feature_fetch WHERE fetch_key = %(key)s", {"key": key})
@@ -57,6 +58,8 @@ def save(kind: str, bbox: tuple, features: list[dict]) -> str:
                              ST_SetSRID(ST_GeomFromGeoJSON(%(geometry)s), 4326))"""
         rows = [{**f, "key": key, "geometry": json.dumps(f["geometry"])} for f in features]
         conn.cursor().executemany(sql, rows)
+    if clip:
+        palestine.clip_download(kind, key)
     return key
 
 
@@ -78,11 +81,13 @@ async def get_features(kind: str, bbox: tuple) -> tuple[str, str]:
         if old:
             return old["fetch_key"], f"PostGIS – saved on {old['day']} (OpenStreetMap unreachable now)"
         raise ServerUnavailable(f"Overpass ({kind}): {e}") from e
-    return save(kind, bbox, features), "Overpass"
+    return save(kind, bbox, features, clip=kind == "roads"), "Overpass"
 
 
-def preload(kind: str, bbox: tuple) -> int:
-    """Download one kind for a big area and save it (scripts/load_osm.py). Returns the count."""
-    features = download(kind, bbox)
-    save(kind, bbox, features)
-    return len(features)
+def preload(kind: str, bbox: tuple, features: list[dict] | None = None) -> int:
+    """Download one kind for a big area (or take the features already downloaded) and save it
+    (scripts/load_osm.py). Roads are clipped to Palestine. Returns the count saved."""
+    if features is None:
+        features = download(kind, bbox)
+    key = save(kind, bbox, features, clip=kind == "roads")
+    return db.one(f"SELECT count(*) AS n FROM {kind} WHERE fetch_key = %(key)s", {"key": key})["n"]

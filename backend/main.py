@@ -12,6 +12,7 @@ import asyncio
 import copy
 import csv
 import os
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from functools import lru_cache
@@ -31,7 +32,7 @@ from agent.tools import build_local_tools
 from backend import ai_report, answer_report
 from backend import report as report_page
 from backend.sessions import SESSION_ID, UserState, area_json, get_user, state_json
-from geo import db, helpers
+from geo import db, helpers, routing
 from geo.db import DatabaseUnavailable
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,8 +48,21 @@ async def lifespan(app: FastAPI):
     """Start the MCP servers once (they keep running) and stop them when the API stops."""
     hub = await asyncio.to_thread(MCPHub)
     app.state.hub, app.state.agent = hub, PalGISAgent(hub)
+    if os.getenv("BUILD_NETWORKS_ON_START", "1") == "1":   # tests switch this off
+        threading.Thread(target=build_road_networks, daemon=True, name="road-networks").start()
     yield
     await asyncio.to_thread(hub.close)
+
+
+def build_road_networks() -> None:
+    """Build missing routing networks (e.g. the national one after loading the seed) in the background,
+    so no route question has to wait minutes for it. Uses its own database connection."""
+    try:
+        if db.has_pgrouting():
+            for key in routing.build_missing_networks():
+                print(f"Road network ready: {key}", flush=True)
+    except Exception as error:   # no database / no pgRouting: routes say "not available" later
+        print(f"Road networks not built: {error}", flush=True)
 
 
 app = FastAPI(title="PalGIS Assistant API", lifespan=lifespan)
@@ -85,6 +99,7 @@ def current_user(x_session_id: str = Header(..., description="Random id the brow
 class AskBody(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     language: Language = "ar"
+    refresh: bool = False      # True = «إعادة الحساب»: work the answer out again, don't use a saved one
 
 
 class LocalityBody(BaseModel):
@@ -123,6 +138,12 @@ def localities() -> list[dict]:
 
 
 @lru_cache
+def governorates() -> list[dict]:
+    with open(PCBS_DATA / "governorates.csv", encoding="utf-8-sig") as f:
+        return [{k: row[k] for k in ("name_ar", "name_en", "region")} for row in csv.DictReader(f)]
+
+
+@lru_cache
 def sample_data_loaded() -> bool:
     """True while any PCBS row is a SAMPLE row (the app then shows a warning banner)."""
     for name in ("population.csv", "census_2017.csv", "enrolment.csv"):
@@ -158,6 +179,7 @@ def meta(request: Request):
     agent = request.app.state.agent
     return {"localities": [{k: loc[k] for k in ("pcbs_code", "name_ar", "name_en", "governorate", "lat", "lon")}
                            for loc in localities()],
+            "governorates": governorates(),
             "facility_types": FACILITY_TYPES, "default_gap_m": DEFAULT_GAP_M,
             "sample_data": sample_data_loaded(), "servers": request.app.state.hub.status,
             "model": agent.model, "fallback_model": agent.fallback_model}
@@ -177,13 +199,13 @@ def ask(body: AskBody, request: Request, user: UserState = Depends(current_user)
     with user.lock:
         S = user.session
         S.language = detect_language(body.question, default=body.language)
-        result = request.app.state.agent.ask(S, body.question)
+        result = request.app.state.agent.ask(S, body.question, refresh=body.refresh)
         report_id = save_snapshot(user, body.question, result)
         user.messages.append({"role": "user", "content": body.question})
         user.messages.append({
             "role": "assistant", "content": result["answer"], "notice": result["notice"],
             "tool_log": result["tool_log"], "citations": result["view"].get("citations", []),
-            "seconds": result["seconds"], "language": S.language,
+            "seconds": result["seconds"], "language": S.language, "cached": result.get("cached"),
             "has_report": any(e["tool"] == "get_population (all years)" for e in result["tool_log"]),
             "report_id": report_id})
         return state_json(user)

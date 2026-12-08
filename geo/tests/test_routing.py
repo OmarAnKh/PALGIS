@@ -1,8 +1,8 @@
 """Tests for the fastest route (geo/routing.py, pgRouting) on a tiny made-up road network whose answers
-we know. Needs PostGIS with pgRouting, no internet. The fake roads lie far outside the pilot area
+we know. Needs PostGIS with pgRouting, no internet. The fake roads lie far outside Palestine
 (lat 30.00, lon 34.00), so they can never be used for a real question, and are deleted after each test.
 
-        E (34.010, 30.003)                       primary road A-E-C: a detour, but fast (45 km/h)
+        E (34.010, 30.003)                       primary road A-E-C: a detour, but fast (55 km/h)
        /  \\
       A----C   (lat 30.000)                     residential road A-C: straight, but slow (25 km/h)
       |                                         residential road A-F, from the junction A
@@ -59,7 +59,7 @@ def test_fastest_route_takes_the_faster_detour(roads_key):
     assert route["found"]
     # the detour A-E-C is about 2.04 km (the straight road is 1.93 km, but slower)
     assert 2.0 < route["distance_km"] < 2.1
-    assert 2.5 < route["minutes"] < 2.9                  # 2.04 km at 45 km/h ≈ 2.7 minutes
+    assert 2.1 < route["minutes"] < 2.4                  # 2.04 km at 55 km/h ≈ 2.2 minutes
     assert [s["name_en"] for s in route["streets"]] == ["Main Street"]
     assert route["line"]["type"] in ("LineString", "MultiLineString")
 
@@ -76,7 +76,8 @@ def test_roads_that_only_cross_are_not_joined(roads_key):
 
 def test_the_quickest_of_several_destinations_is_chosen(roads_key):
     route = routing.fastest_route(roads_key, A, [C, F])
-    assert route["end_index"] == 1                      # F is about 1.1 km away, C about 2 km
+    # F is nearer (1.1 km on a residential road, 25 km/h ≈ 2.7 min) but C is quicker (2 km at 55 km/h ≈ 2.2 min)
+    assert route["end_index"] == 0
 
 
 def test_points_far_from_the_network(roads_key):

@@ -1,5 +1,5 @@
 // Small "PCBS data limits" box in the top bar, always shown. Clicking it explains which PCBS
-// figures exist: locality population only up to 2021, census 2017 only for the whole governorate.
+// figures exist: locality projections 2017–2026, census 2017 only for the whole governorate.
 import { Info } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useI18n } from '../../i18n'

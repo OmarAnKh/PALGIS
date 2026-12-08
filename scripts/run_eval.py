@@ -13,6 +13,11 @@ Setup column in tests/test_questions.csv:
   polygon:MINLAT,MINLON,MAXLAT,MAXLON - the user drew a rectangle
   osm_off                         - run with the OSM server switched off
   follow_up_of = id               - reuse the session of that question
+
+Saved answers (agent/answer_cache.py): every question is worked out again (refresh=True) so the tools are
+really tested, except the "cache" category, which checks that a repeated / same-meaning question is answered
+from the saved result (no tools called) and that a different number is worked out again. To make those
+checks mean the same every time, the saved answers are deleted when the evaluation starts.
 """
 import argparse
 import csv
@@ -24,6 +29,7 @@ from pathlib import Path
 from agent.agent import PalGISAgent
 from agent.mcp_hub import MCPHub
 from agent.session import Session, detect_language
+from geo import db
 from geo.helpers import box
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,6 +64,7 @@ def main():
     rows = list(csv.DictReader(open(QUESTIONS, encoding="utf-8")))
     if args.only:
         rows = [r for r in rows if r["id"] in args.only or r["follow_up_of"] in args.only]
+    db.query("TRUNCATE answer_cache")   # the "cache" questions must start from no saved answers
     hub, hub_no_osm = MCPHub(), None
     sessions, results = {}, []
     for r in rows:
@@ -71,7 +78,7 @@ def main():
         S.language = detect_language(r["question"])   # D5 is in English: expect an English answer
         print(f"[{r['id']}] {r['question']}")
         started = time.time()
-        out = agent.ask(S, r["question"])
+        out = agent.ask(S, r["question"], refresh=r["category"] != "cache")
         sessions[r["id"]] = S
         expected = [t for t in r["expected_tools"].split("|")]
         called = out["llm_tools"]
@@ -79,6 +86,7 @@ def main():
         results.append({"id": r["id"], "category": r["category"], "question": r["question"],
                         "expected_tools": r["expected_tools"], "tools_called": "|".join(called),
                         "expected_tool_used": "yes" if tool_ok else "no", "model": out["model"],
+                        "saved_result": "yes" if out.get("cached") else "",
                         "duration_s": round(time.time() - started, 1), "answer": out["answer"],
                         "expected_behaviour": r["expected_behaviour"],
                         "qgis_expected": r.get("qgis_expected", ""), "numbers_correct": "", "notes": ""})
@@ -90,7 +98,7 @@ def main():
         w.writeheader()
         w.writerows(results)
     ok = sum(r["expected_tool_used"] == "yes" for r in results)
-    print(f"\nCorrect tool: {ok}/{len(results)} (target: at least 80%). Saved {RESULTS}")
+    print(f"\nCorrect tool: {ok}/{len(results)} (target: at least 85%). Saved {RESULTS}")
 
 
 if __name__ == "__main__":

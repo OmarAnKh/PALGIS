@@ -7,7 +7,8 @@ import '@geoman-io/leaflet-geoman-free'
 import { pick, subtypeName, TYPE_NAMES, useI18n } from '../i18n'
 import type { FacilityType, Layer, RoutePoints, StudyArea } from '../types'
 
-const RAMALLAH: [number, number] = [31.9038, 35.2034]
+// Start view: all of Palestine (the West Bank and the Gaza Strip)
+const PALESTINE: [number, number] = [31.85, 34.95]
 export const TYPE_COLORS: Record<FacilityType, string> = {
   schools: '#1f6fd1', health: '#d62728', pharmacies: '#2ca02c', parks: '#2d6a2d',
 }
@@ -69,7 +70,7 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
         <span className="muted small">{t('mapHint')}</span>
       </div>
       <div className="map-wrap">
-        <MapContainer center={RAMALLAH} zoom={14} className="map" scrollWheelZoom>
+        <MapContainer center={PALESTINE} zoom={8} className="map" scrollWheelZoom>
           <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                      attribution="© OpenStreetMap contributors" />
           {studyArea && (

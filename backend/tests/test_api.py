@@ -15,6 +15,7 @@ B = {"X-Session-Id": "test-session-bbbb"}
 def client():
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("DISABLE_SERVERS", "osm")
+        mp.setenv("BUILD_NETWORKS_ON_START", "0")
         with TestClient(app) as c:
             app.state.agent.api_key = ""   # never call Groq in tests
             yield c
