@@ -1,0 +1,1 @@
+{"theme": "default", "themeVariables": {"fontFamily": "Segoe UI, Tahoma, Arial", "fontSize": "15px"}, "flowchart": {"htmlLabels": true, "curve": "basis", "wrappingWidth": 320, "nodeSpacing": 40, "rankSpacing": 60, "useMaxWidth": false}, "sequence": {"useMaxWidth": false}}

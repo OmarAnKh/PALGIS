@@ -21,7 +21,7 @@ Server: `jagan-shanmugam/open-streetmap-mcp`, PyPI `osm-mcp-server` **0.1.1**, s
 | Health facilities | `search_category("amenity", ["hospital","clinic","doctors"])` + `search_category("healthcare", ["centre"])` |
 | Pharmacies | `search_category("amenity", ["pharmacy"])` |
 | Parks and playgrounds | `search_category("leisure", ["park","playground"])` |
-| Locality polygon | Nominatim directly in `geo/helpers.get_locality_boundary` (cached) |
+| Locality polygon | Nominatim directly in `geo/helpers.get_locality_boundary`, then named areas from the Geofabrik extract (`scripts.load_osm --outlines`); saved in `boundaries` |
 
 All four categories are available. **Gap found:** `search_category` asks Overpass for nodes, ways and
 relations with `out body`, which returns no coordinates for ways/relations, so it **drops every

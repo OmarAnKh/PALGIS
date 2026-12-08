@@ -14,13 +14,14 @@ Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `port is already allocated` | another app uses 8000: change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml` and open :8080. If it is port 5432 (a local PostgreSQL), change `"127.0.0.1:5432:5432"` to `"127.0.0.1:5433:5432"` |
+| `port is already allocated` | another app uses 8000: change `"8000:8000"` to `"8080:8000"` in `docker-compose.yml` and open :8080. If it is the database port 5433, change `"127.0.0.1:5433:5432"` to another free host port (and `DATABASE_URL` in `.env` if you run without Docker) |
 | "PostGIS is not reachable" / «قاعدة البيانات المكانية غير متاحة» | the `db` container is not running: `docker compose up -d db`, then check with `docker compose run --rm app python -m geo.db` |
 | Answer says GROQ_API_KEY is missing | create `.env` (not `.env.example`) and restart: `docker compose up` |
-| "Groq rate limit" message | free tier limits per minute; wait a minute. The app retries 3 times, then switches once to the fallback model |
+| "Groq rate limit" message | Groq's free tier allows about 8,000 tokens per minute and 200,000 tokens per day per model. The app retries 3 times, then switches once to the fallback model. A per-minute limit clears in a minute; a used-up daily quota resets the next day (saved ⚡ answers still work) |
 | Map is grey | the browser needs internet for map tiles and the Leaflet library |
 | `osm: error` in "حالة الخوادم" | the OSM server could not start; other features still work. Run `scripts.check_servers` |
-| OSM answers are slow the first time | public Overpass/Nominatim; results are cached in PostGIS for 7 days – run the demo questions once before the demo |
+| Building questions outside Ramallah & Al-Bireh are slow the first time | buildings there are downloaded on demand from public Overpass and then saved for 7 days. Preload a governorate with `scripts.load_osm --buildings <governorate>` and ask the demo questions once before the demo |
+| Ran an older version before: no data outside Ramallah, or no routes | the seed is loaded only into an EMPTY database volume, so your old one was kept. Either `docker compose run --rm app python -m scripts.load_osm` (downloads the OSM extract, a few minutes), or `docker compose down -v` then `docker compose up --build` (**deletes your local database**, which only holds downloaded map data and saved answers) |
 | Need to reset cached OSM data | `docker compose run --rm app python -m geo.db --clear-cache` (or delete everything, database included: `docker compose down -v`) |
 
 ## B. Without Docker (Windows or Linux)
@@ -46,8 +47,9 @@ Run tests with `pytest`. Run every other script with `python -m scripts.<name>` 
 ## C. Looking at the data in QGIS
 
 *Layer → Add Layer → Add PostGIS Layers → New*: host `localhost`, port `5433`, database `palgis`,
-user `palgis`, password `palgis`. Add `boundaries` (locality polygons) and `facilities_latest`
-(mapped facilities). Use QGIS's *Measure line* tool to check distances from the app (ERD N3).
+user `palgis`, password `palgis`. Add `boundaries` (locality polygons), `facilities_latest`
+(mapped facilities), `buildings`, `roads` and `road_edges` (the routing network). Use QGIS's *Measure line* tool to
+check distances from the app (ERD N3); measure areas in EPSG:32636 (set the project CRS to WGS 84 / UTM zone 36N).
 
 ## D. Testing a custom MCP server with MCP Inspector
 
@@ -59,10 +61,10 @@ npx @modelcontextprotocol/inspector python -m docs_server.server
 
 ## E. Demo checklist
 
-1. Real data loaded (no yellow SAMPLE banner) – or say clearly that sample data are shown.
+1. No yellow SAMPLE banner (all PCBS rows are official).
 2. `scripts.check_servers` passes.
-3. Save the OSM facilities and roads of all of Palestine (Geofabrik extract, a few minutes): `docker compose run --rm app python -m scripts.load_osm`
-   (re-run until every type says "saved"; the public Overpass servers are often busy). Then ask the
-   6 demo steps once before presenting.
+3. The seeded database already has the OSM data. For buildings in another governorate run
+   `docker compose run --rm app python -m scripts.load_osm --buildings <governorate>`. Then ask the demo questions
+   once before presenting (`demo_questions.txt`): they are saved and come back instantly (⚡).
 4. Demo (build prompt §14): report on Ramallah with 1 km health gap → «غيّر المسافة إلى 800 متر» →
    «قارن مع البيرة» → «ما هي الارتدادات المطلوبة في منطقة سكن (ب)؟» → open the cited page → «📄 التقرير».

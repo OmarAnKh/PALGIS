@@ -1,0 +1,292 @@
+# PalGIS Assistant – System design
+
+This document explains **how the system is built and why**. It follows a shortened
+[arc42](https://arc42.org/overview) template; the diagrams use the [C4 model](https://c4model.com/).
+Editable diagram sources: [`diagrams/architecture.md`](diagrams/architecture.md), [`diagrams/sequence.md`](diagrams/sequence.md).
+
+Contents: [1 Goals](#1-introduction-and-goals) · [2 Constraints](#2-constraints) · [3 Context](#3-context-and-scope) ·
+[4 Solution strategy](#4-solution-strategy) · [5 Building blocks](#5-building-blocks) · [6 Runtime](#6-runtime-view) ·
+[7 Deployment](#7-deployment-view) · [8 Cross-cutting concepts](#8-cross-cutting-concepts) ·
+[9 Decisions](#9-architecture-decisions) · [10 Quality and evaluation](#10-quality-and-evaluation) ·
+[11 Risks and limitations](#11-risks-limitations-and-technical-debt) · [12 Glossary](#12-glossary)
+
+---
+
+## 1. Introduction and goals
+
+**What it is.** A bilingual (Arabic / English) AI assistant that answers spatial planning questions about
+Palestinian localities. The user asks in plain language («كم عدد المدارس في نابلس؟», "Which parts of Jenin are more
+than 1 km from a health centre?"), and gets a short answer, an interactive map, a table or chart, the sources, every
+step taken with the reason for it, and a printable one-page report.
+
+**Who it is for.** Municipal planners and decision makers without GIS skills.
+
+**Coverage.** The West Bank and the Gaza Strip: 463 PCBS localities in 16 governorates (East Jerusalem J1 is not
+included; see [§11](#11-risks-limitations-and-technical-debt)).
+
+**Main capabilities**
+
+| Capability | Example question |
+|---|---|
+| Facilities in an area (schools, health, pharmacies, parks) | «كم عدد الصيدليات في جنين؟» |
+| Nearest facilities to a point | "Nearest pharmacy to this point" (after clicking the map) |
+| Coverage gap (areas too far from a facility) | «حدد المناطق في رام الله التي تبعد أكثر من 1 كم عن أقرب مركز صحي» |
+| Population, change, census, enrolment (PCBS) | "How did the population of Hebron change from 2017 to 2026?" |
+| Facilities per 1,000 residents, comparisons | «قارن عدد المدارس لكل 1000 نسمة بين نابلس وجنين» |
+| Buildings and roads (counts, footprint, lengths) | «كم مبنى يقع ضمن 100 م من شارع الإرسال؟» |
+| Fastest driving route | "Fastest route from Nablus to Ramallah" |
+| Rules and regulations (cited from official PDFs) | «ما هي الارتدادات المطلوبة في منطقة سكن أ؟» |
+| One-page locality report and per-answer report | «أعطني تقريراً عن بيت لحم» |
+
+**Quality goals (top 3)**
+
+1. **Trustworthy numbers.** Every figure comes from code or a source, never from the language model, and is traceable.
+2. **Understandable.** Every answer shows its steps and why each one was needed; the code is readable by beginners.
+3. **Robust.** If OpenStreetMap, GeoMOLG or Groq fails, the app explains it clearly in the user's language and keeps working.
+
+---
+
+## 2. Constraints
+
+| Constraint | Consequence |
+|---|---|
+| University project: 3 students, little GIS experience, 2-week deadline | Simple code, short functions, no clever abstractions |
+| Free / open services only | Groq free tier (rate limits), OpenStreetMap, PCBS public tables |
+| Groq free tier: ~8,000 tokens/min and 200,000 tokens/day per model | Saved results, a fallback model, short tool summaries |
+| Must run on a student laptop with one command | Docker Compose, two containers, database seeded on first start |
+| Arabic is the main language | RTL interface, Arabic document search, bilingual messages everywhere |
+| Out of scope | Parcels, walking / transit routing, live traffic, checkpoints, neighbourhoods, user accounts, data editing |
+
+---
+
+## 3. Context and scope
+
+![System context](diagrams/img/architecture_context.png)
+
+| Neighbour | What is exchanged | When |
+|---|---|---|
+| User (browser) | Questions, map selections → answers, maps, tables, reports | Every request |
+| Groq API | Prompts and tool schemas → tool calls and answer text; map image → report text | Every new question / report |
+| OpenStreetMap | Facilities, roads, buildings, outlines, place names | Bulk load from the Geofabrik extract; on-demand Overpass / Nominatim |
+| PCBS | Population projections 2017–2026, census 2017, enrolment | Downloaded once into CSV files |
+| Ministry of Local Government | Building regulations (PDF) | Downloaded once and indexed |
+| GeoMOLG ArcGIS | Master-plan land use at a point | Optional; switched off (no public URL) |
+
+---
+
+## 4. Solution strategy
+
+| Problem | Approach |
+|---|---|
+| Understand free-form Arabic / English questions | An LLM **agent** (LangChain `create_agent` + Groq `gpt-oss-120b`) chooses among 18 tools |
+| Correct numbers | The model never computes: tools run tested SQL in **PostGIS**, measured in EPSG:32636 (metres) |
+| Connect different data sources the same way | **MCP servers** for PCBS, documents, OSM and ArcGIS, started once and kept open |
+| Answer rules questions without inventing | **Hybrid RAG** (vectors + BM25) over the official PDFs; answers cite title, page and article |
+| Driving routes | **pgRouting** on the OSM road network (Dijkstra, time cost from speed per road class) |
+| Slow / limited LLM and APIs | **Saved results** (answer cache by meaning + step cache), data saved in PostGIS, fallback model |
+| Explainability | A **tool log** with a reason for every step, shown in the chat and the report |
+
+---
+
+## 5. Building blocks
+
+![Containers](diagrams/img/architecture_containers.png)
+
+| Block | Folder / file | Responsibility | Owner |
+|---|---|---|---|
+| Web app | `frontend/` | React + TypeScript SPA: chat, Leaflet map and drawing, tables, charts, report and documents pages, AR/EN | Student C |
+| Backend API | `backend/main.py`, `backend/sessions.py` | FastAPI endpoints, per-user sessions, answer snapshots | Student C |
+| Reports | `backend/report.py`, `backend/answer_report.py`, `backend/ai_report.py` | Locality report, per-answer report, AI-written report text with number check | Student C |
+| Agent | `agent/agent.py`, `agent/prompts.py` | Runs the model with the tools, fallback model, error messages | Student A |
+| Analysis tools | `agent/tools.py` | The 10 tools we wrote (study area, facilities, gap, route, …) | Student A |
+| Saved results | `agent/answer_cache.py`, `agent/step_cache.py` | Answer cache by meaning, cache of heavy SQL steps | Student A |
+| Tool log and reasons | `agent/tool_log.py`, `agent/tool_reasons.py` | Logs each step with its reason, in both languages | Student A |
+| MCP hub | `agent/mcp_hub.py`, `mcp_servers.json` | Starts the 4 MCP servers once and keeps their sessions open | Student A |
+| OSM data access | `agent/osm_data.py`, `agent/built_data.py` | Facilities, buildings and roads, saved in PostGIS | Student A |
+| Spatial library | `geo/helpers.py`, `geo/routing.py`, `geo/palestine.py`, `geo/db.py` | Spatial SQL, routing, Palestine outline, tables | Student A |
+| OSM downloads | `geo/osm_extract.py`, `geo/osm_fallback.py`, `scripts/load_osm.py` | Geofabrik extract (bulk), Overpass (on demand) | Student A |
+| PCBS server | `pcbs_server/` | 6 MCP tools over the PCBS CSV files | Student B |
+| Documents server | `docs_server/` | PDF indexing and hybrid search (3 MCP tools) | Student B |
+| ArcGIS server | `arcgis_server/` | 2 MCP tools for GeoMOLG land use (off) | Student A |
+| Database | `db/` | PostgreSQL 17 + PostGIS 3.6 + pgRouting image and seed data | Student A |
+
+The full list of tools, endpoints and tables is in the [reference](reference.md).
+
+---
+
+## 6. Runtime view
+
+### 6.1 Asking a question (`POST /api/ask`)
+
+![Asking a question](diagrams/img/sequence_ask.png)
+
+1. The web app sends the question, the interface language and the session id.
+2. A small model call turns the question into a fixed "meaning" (task, places, facility types, numbers). Code turns
+   places into PCBS codes and builds a key. If the same key was answered in the last 7 days, the saved answer is
+   returned at once (no tools, no big model), marked ⚡ with a «إعادة الحساب» (Recompute) button.
+3. Otherwise the main model receives the system prompt, the last 4 turns, the question and the tool schemas.
+   It calls tools (at most 6), each with a short reason. PCBS tools go straight to the PCBS MCP server; the analysis
+   tools run spatial SQL in PostGIS and download OSM data only when it is not saved yet.
+4. Tools return short JSON summaries to the model and put the map layers, tables and charts in the session.
+5. The model writes the answer in the user's language. If it is worth saving (no error, no failed step, no question
+   back to the user), it is stored. The backend keeps a snapshot for the answer's report.
+
+### 6.2 The answer report (`GET /api/report/answer/{id}`)
+
+![Answer report](diagrams/img/sequence_report.png)
+
+A vision model writes the title, summary, findings and up to 3 recommendations from the question, the answer, the
+tool results and the map image. `check_numbers` removes every sentence containing a number that is not in those
+inputs. If the model fails, the report shows the data only. The user prints it or saves it as PDF.
+
+### 6.3 Failure behaviour
+
+| Failure | What the user sees |
+|---|---|
+| Groq rate limit on the main model | ⏳ notice; the question is answered by the fallback model |
+| Both models limited | ⚠️ "Groq usage limit reached, wait a minute" (in the user's language) |
+| An MCP server does not start or answer in 20 s | That server is marked unavailable in the status panel; the rest works |
+| OpenStreetMap unreachable | An older saved download is used and its date is given; otherwise a clear message |
+| PostGIS down | Banner «قاعدة البيانات المكانية غير متاحة» / "The spatial database is not available" |
+| Place not found / ambiguous | The assistant asks which locality is meant |
+
+---
+
+## 7. Deployment view
+
+```
+Laptop (Docker Desktop)
+├── container db    palgis-db         PostgreSQL 17 + PostGIS 3.6 + pgRouting   host port 127.0.0.1:5433
+│     volume pg-data                  (seeded from db/seed/*.sql.gz on first start)
+└── container app   palgis-assistant  Python 3.13: FastAPI + built React app + agent + 4 MCP servers (stdio)
+      port 8000                       http://localhost:8000  (API docs: /docs)
+      volumes  .:/app (project folder), hf-models (embedding model), docs-index (search index)
+```
+
+- `docker compose up --build` builds both images; the app waits until the database is healthy.
+- On first start with an empty volume, the database loads the seed (`db/seed/`): locality outlines, facilities and
+  roads for all of Palestine, and buildings for Ramallah & Al-Bireh. The app then loads the governorate outlines
+  from `geo/data/` and builds the routing network in the background (about 20 s); route questions asked before that
+  get a "road network is being prepared" message.
+- The Groq key is read from `.env` (never committed). The app is meant for local use; it has no login.
+
+---
+
+## 8. Cross-cutting concepts
+
+### 8.1 Coordinates and measurement
+Geometry is stored in EPSG:4326 (longitude / latitude) and **measured in EPSG:32636** (UTM zone 36N, metres) with
+`ST_Transform`. 1 dunam = 1,000 m². In Python, geometries are GeoJSON dicts; all geometry work is SQL in PostGIS.
+
+### 8.2 Numbers come from code, not from the model
+The model chooses tools and words. Counts, areas, distances, rates and percentages come from tools and SQL. Report
+text written by the model is checked by `check_numbers` (sentences with unknown numbers are removed).
+
+### 8.3 Rules answers only from retrieved passages
+Rules questions use `search_documents` (hybrid: ChromaDB vectors with `multilingual-e5-base` + BM25 with light
+Arabic stemming, merged by reciprocal-rank fusion). Answers cite «(المصدر: العنوان، صفحة …، المادة …)». If nothing
+relevant is found (similarity below `DOCS_MIN_SIMILARITY`), the assistant says so instead of guessing.
+
+### 8.4 Data honesty
+- OSM results are called "mapped facilities" (المرافق المسجّلة على الخريطة): "not found" does not mean "does not exist".
+- PCBS figures carry their year, type (census / projection / administrative) and source. Gaza figures are pre-war projections.
+- Sample rows (if any) are labelled, and the interface shows a warning banner.
+- Localities without an OSM outline use a 2 km circle around the PCBS centre, labelled "approximate".
+
+### 8.5 Two languages
+Every interface text is in `frontend/src/i18n/ar.ts` and `en.ts` (type-checked to match); every fixed backend message
+exists in both languages. The answer language follows the question. Arabic is right-to-left.
+
+### 8.6 Explainability (steps and reasons)
+Every tool the model can call has an optional `reason` argument. Each logged step stores the model's reason and a
+fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them under «كيف حصلنا على هذه النتيجة؟»
+("How did we get this result?") with a «لماذا؟» (Why?) column; the answer report repeats them.
+
+### 8.7 Saved results
+| Cache | Key | Kept | Notes |
+|---|---|---|---|
+| Answer cache (`answer_cache` table) | SHA-256 of the question's meaning (task, kind of answer, PCBS codes, facility types, numbers), plus the map selection when the answer can depend on it, plus the language | 7 days | Invalidated when data, catalogue, system prompt, tools or `CACHE_VERSION` change; shared by all users |
+| Step cache (`step_cache` table) | Step name + inputs + dates of the OSM downloads used | 7 days | Coverage gap, built-up, buildings near road, fastest route |
+| OSM downloads (`osm_fetch`, `feature_fetch`) | Bounding box (any saved box that covers it) | 7 days | Older copy used if OSM is unreachable |
+
+`SAVED_RESULTS=0` turns the two result caches off. `python -m geo.db --clear-cache` empties them.
+
+### 8.8 Privacy and security
+- No user accounts. Each browser gets a random session id (`X-Session-Id`); conversations live in memory and are
+  forgotten after 12 hours unused.
+- Sent to Groq: the question, the last 4 questions and answers, short tool summaries, and (for reports) the map image.
+  No personal data is needed to use the system.
+- The API key lives only in `.env` (git-ignored). The database password is a local development password, and the
+  database port is bound to `127.0.0.1`.
+- The model cannot run SQL: tools use fixed, parameterised queries.
+
+---
+
+## 9. Architecture decisions
+
+| # | Decision | Alternatives considered | Why |
+|---|---|---|---|
+| D1 | LLM agent with tools; the model never computes | Let the model answer directly | Numbers must be correct and traceable |
+| D2 | PostGIS for all geometry (since 2026-12-03) | Shapely / GeoPandas in Python | One engine, exact metric measurement, needed by pgRouting |
+| D3 | MCP for data sources | Direct function calls | One protocol for ready-made and own servers; failures isolated |
+| D4 | Reuse the existing `osm-mcp-server` | Write our own OSM server | Required by the brief; less code |
+| D5 | Bulk OSM load from the Geofabrik extract (2026-12-08) | Tiled Overpass downloads | Overpass cut busy answers short (lost about half the schools); the extract is complete and takes ~2 min |
+| D6 | pgRouting, fastest driving route (2026-12-05) | External routing API | Works offline on our data; we can state the limits |
+| D7 | Groq `gpt-oss-120b`, fallback `gpt-oss-20b`, temperature 0 | Paid APIs, local models | Free, fast, good tool calling |
+| D8 | Hybrid RAG (vectors + BM25) | Vectors only | Arabic legal terms and article numbers match better with keywords |
+| D9 | Answer cache by meaning, exact key only | Similarity search over questions | A wrong reuse is worse than recomputing |
+| D10 | Docker Compose with a seeded database | Manual install | One command on any laptop |
+| D11 | Our own small read-only ArcGIS MCP server | An existing one | No established open-source ArcGIS REST MCP server was found |
+| D12 | Overpass fallback next to `osm-mcp-server` | MCP server only | Its `search_category` drops features mapped as areas and gets HTTP 406 (no User-Agent); see [osm_tools.md](osm_tools.md) |
+
+---
+
+## 10. Quality and evaluation
+
+| Check | How | Result |
+|---|---|---|
+| Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 104 tests, all passing |
+| Tool choice | `scripts/run_eval.py`: 45 questions in 10 categories (`tests/test_questions.csv`) | 42/45 (93%) used the expected tool; target ≥ 85% |
+| Numbers | Expected values from separate SQL queries (EPSG:32636); QGIS check planned | Examples: 11 schools within 500 m of the test point; Ramallah health gap 2,868 dunams = 12.8% at 1,000 m |
+| Report text | `check_numbers` removes sentences with numbers not in the inputs | Automatic, on every report |
+
+The 3 misses: D6 (a nonsense rules question answered "no documents" without searching), 23 (land use: the layer is
+off, the model listed layers instead of querying the point – the answer was still correct), N2 (Hebron was
+ambiguous, the model asked a question back while on the rate-limited fallback model). Results: `tests/results.csv`.
+
+---
+
+## 11. Risks, limitations and technical debt
+
+| Item | Effect | Mitigation / next step |
+|---|---|---|
+| OSM completeness | Counts are "mapped facilities"; Gaza data may be out of date | Stated in every answer |
+| Locality outlines | 310 of 459 localities use a 2 km circle (no OSM outline) | Labelled "approximate"; add official PCBS boundaries |
+| 68 localities without a map point | Not in the locality list | Fill lat/lon in `pcbs_server/data/localities_review.csv` and re-run |
+| Census 2017 | Only Ramallah & Al-Bireh governorate | Add other governorates' tables |
+| East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
+| "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; add GeoMOLG land use and population density later |
+| Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
+| GeoMOLG land use | Server built, switched off | Set `GEOMOLG_LANDUSE_URL` when a public service is available |
+| Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
+| Temperature 0 | Reduces but does not remove variation in wording | Saved results give identical repeat answers |
+| Sessions in memory | Lost on restart; single server | Fine for a local demo |
+
+---
+
+## 12. Glossary
+
+| Term | Meaning |
+|---|---|
+| Agent | The LLM plus the tools it can call in a loop until it can answer |
+| Coverage gap | Part of a study area farther than a set straight-line distance from every mapped facility |
+| Dunam (دونم) | 1,000 m² |
+| EPSG:4326 / EPSG:32636 | Longitude/latitude (storage, display) / UTM zone 36N in metres (measurement) |
+| Locality (تجمع) | A PCBS statistical locality: city, town, village or refugee camp |
+| MCP | Model Context Protocol: a standard way to expose tools to an LLM application |
+| PCBS code | The Palestinian Central Bureau of Statistics identifier of a locality |
+| pgRouting | PostgreSQL extension for shortest / fastest path on a road network |
+| RAG | Retrieval-augmented generation: search documents, then answer from the passages found |
+| RRF | Reciprocal-rank fusion: merges the vector and keyword search rankings |
+| Study area (منطقة الدراسة) | The area an analysis runs on: a locality, a clicked point with a radius, or a drawn polygon |
+| Saved result (⚡) | An answer reused from the answer cache instead of running the tools again |

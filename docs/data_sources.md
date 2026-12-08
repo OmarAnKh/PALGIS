@@ -1,5 +1,10 @@
 # Data sources
 
+Where every dataset comes from, its licence and its limits. Credit line used on the map and in reports:
+**© OpenStreetMap contributors (ODbL) · Palestinian Central Bureau of Statistics (PCBS) · Ministry of Local Government**.
+OpenStreetMap data is under the [Open Database Licence](https://www.openstreetmap.org/copyright): anything derived
+from it (our saved tables, the routing network, the database seed) must keep the credit and stays under the ODbL.
+
 | Source | What we use | Licence / terms | Date | Known limitations |
 |---|---|---|---|---|
 | OpenStreetMap (Geofabrik extract for the saved national data; `osm-mcp-server`, Overpass, Nominatim on demand) | schools, health facilities, pharmacies, parks/playgrounds for all of Palestine (clipped to the West Bank / Gaza outline); locality polygons; locality centre points (`place=*`, matched by `scripts/prepare_localities.py`) | ODbL – credit "© OpenStreetMap contributors" (shown on map and report) | live; cached up to 7 days | may be incomplete; always called "mapped facilities"; in Gaza many places are retagged as ruins / brownfield and may not show the current situation; some localities have no polygon (approximate 2 km circle used and labelled) |
@@ -8,17 +13,15 @@
 | PCBS – education statistics | basic-stage students per governorate (all supervising authorities), 2022/23–2024/25, 16 governorates (Gaza only where published) | cite PCBS with link | Distribution of Basic Stage Students … 2011/2012-2024/2025, disseminated 01/09/2025 (<https://pcbs.gov.ps/Portals/_Rainbow/Documents/Basic_Students_en.html>) | **governorate level only** |
 | Palestine outline (derived from OpenStreetMap) | 16 governorate polygons (OSM admin relations); West Bank and Gaza = their union (`geo/data/palestine_regions.geojson`, `regions` table) | ODbL, © OpenStreetMap contributors | 2026-12-07 | the Jerusalem governorate polygon leaves out East Jerusalem (J1) |
 | OpenStreetMap – buildings and roads | roads (`highway` = motorway … service) for all of Palestine and building footprints (closed ways `building=*`) for Ramallah & Al-Bireh (elsewhere on demand via Overpass), cached in PostGIS | ODbL, © OpenStreetMap contributors | Geofabrik extract "Israel and Palestine" of 2026-12-07 (<https://download.geofabrik.de/asia/israel-and-palestine.html>), loaded 2026-12-08 by `scripts.load_osm` | mapped features only; may be incomplete; building relations left out |
-| Road network for routes (derived) | the saved roads cut into pieces at every point (`road_edges`, `road_nodes`); pgRouting `pgr_dijkstra` finds the fastest driving route | ODbL, © OpenStreetMap contributors | built from the roads download on first use | ESTIMATED time from our typical speeds per road class (`geo/routing.SPEED_KMH`): no traffic, lights, checkpoints or closures; one-way streets not considered; car roads only; Gaza and the West Bank are not connected |
+| Road network for routes (derived) | the saved roads cut into pieces at every point (`road_edges`, `road_nodes`); pgRouting `pgr_dijkstra` finds the fastest driving route | ODbL, © OpenStreetMap contributors | built by `scripts.load_osm` or in the background when the app starts | ESTIMATED time from our typical speeds per road class (`geo/routing.SPEED_KMH`): no traffic, lights, checkpoints or closures; one-way streets not considered; car roads only; Gaza and the West Bank are not connected |
 | Ramallah Municipality – building-permit leaflet | «نشرة تعريفية: شروط تراخيص البناء في بلدية رام الله», 18 pages, indexed for search_documents | cite title and page | no printed year (PDF made 2014) | Ramallah's 1999 master-plan regulations have no PDF online; the nursery regulation PDF is scanned (not indexed) |
-| GeoMOLG (optional) | master-plan land use at a point | [confirm terms] | [fill in] | public access unconfirmed; disabled while `GEOMOLG_LANDUSE_URL` is empty |
+| GeoMOLG (optional) | master-plan land use at a point | terms not confirmed (not used) | – | public access unconfirmed; disabled while `GEOMOLG_LANDUSE_URL` is empty |
 | Rules and instructions PDFs | passages for document answers | published documents; cite title and page | see below | scanned pages not indexed (no OCR); answers are guidance only |
 
 > All PCBS rows are now official (downloaded 2026-12-04). If SAMPLE rows are ever added again, label them
 > `source_title` = "SAMPLE — replace with official PCBS figures"; the app then shows a warning.
 
 ## Indexed documents
-
-Fill one row per PDF (same information as `docs_server/documents/catalogue.csv`):
 
 Downloaded and catalogued by `python -m scripts.download_documents` from the Ministry of Local Government
 regulations page <https://www.molg.pna.ps/ar/categories/73/> (downloaded 2026-12-03). All pages contain text
@@ -31,5 +34,6 @@ regulations page <https://www.molg.pna.ps/ar/categories/73/> (downloaded 2026-12
 | MOLG-OUTSIDE-2016 | نظام الأبنية والتنظيم للأراضي خارج حدود المخططات الهيكلية رقم (1) لسنة 2016 | مجلس الوزراء | 2016 | regulation | national | 17 | land outside master plans |
 | MOLG-OUTSIDE-2016-AMD-2018 | قرار مجلس الوزراء رقم (3) لسنة 2018 بتعديل نظام الأبنية والتنظيم للأراضي خارج حدود المخططات الهيكلية | مجلس الوزراء | 2018 | regulation | national | 2 | amendment |
 | MOLG-PARKING-2017 | نظام مواقف المركبات في مناطق الهيئات المحلية رقم (3) لسنة 2017 | وزير الحكم المحلي | 2017 | regulation | national | 6 | parking requirements |
+| RAM-PERMIT-LEAFLET | نشرة تعريفية: شروط تراخيص البناء في بلدية رام الله | بلدية رام الله | – | guideline | Ramallah | 18 | building-permit requirements in Ramallah |
 
 Full download links are in `docs_server/documents/catalogue.csv` (`source_url`).
