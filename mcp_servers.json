@@ -23,7 +23,7 @@
   },
   "arcgis": {
     "enabled": true,
-    "description": "Small read-only ArcGIS REST server for the official GeoMOLG layers (arcgis_server/layers.csv); needs GEOMOLG_TOKEN in .env",
+    "description": "Small read-only ArcGIS REST server for the official GeoMOLG layers (arcgis_server/layers.csv); needs a GeoMOLG login in .env",
     "command": "python",
     "args": ["-m", "arcgis_server.server"],
     "env": {}

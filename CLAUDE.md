@@ -23,7 +23,7 @@ Source of truth for scope: `docs/` + the build prompt and `ERD-01 PalGIS Assista
    checkpoints and closures, Gaza ↔ West Bank routes are refused (networks not connected), and OSM in Gaza may be out of date.
    Official GeoMOLG layers (Ministry of Local Government) were added on 2026-12-10: only the rows of
    `arcgis_server/layers.csv`. GeoMOLG also has parcels, checkpoints, settlements… — out of scope, do not add them.)
-8. **No secrets in code.** `GROQ_API_KEY` and `GEOMOLG_TOKEN` live only in `.env` (git-ignored).
+8. **No secrets in code.** `GROQ_API_KEY`, `GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD` and `GEOMOLG_TOKEN` live only in `.env` (git-ignored).
 9. Don't hard-code tool names of external MCP servers without checking them (`scripts/check_servers.py`).
 10. The app must keep running if OSM, ArcGIS or Groq fails — return a clear message (in the user's language), never crash.
 11. **Two languages everywhere.** Every UI text goes in BOTH `frontend/src/i18n/ar.ts` and `en.ts` (TypeScript checks they match); every fixed
@@ -47,7 +47,7 @@ MCP servers (mcp_servers.json):
   osm    existing PyPI osm-mcp-server 0.1.1 (do not rewrite) — see docs/osm_tools.md
   pcbs   pcbs_server/server.py  (6 tools, CSVs in pcbs_server/data/)
   docs   docs_server/server.py  (RAG: ChromaDB vectors + BM25, RRF fusion; 3 tools)
-  arcgis arcgis_server/server.py (small custom; official GeoMOLG layers via arcgis_server/geomolg.py; needs GEOMOLG_TOKEN)
+  arcgis arcgis_server/server.py (small custom; official GeoMOLG layers via arcgis_server/geomolg.py; needs a GeoMOLG login)
 geo/helpers.py  geometry as SQL in PostgreSQL + PostGIS (geo/db.py: connection + tables); GeoJSON dicts in/out
 geo/routing.py  fastest route: roads cut into pieces (road_edges/road_nodes, built once per download), pgr_dijkstra
 db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compose, host port 5433); tables boundaries,
@@ -143,10 +143,12 @@ Tests that need geometry take the `postgis` fixture (conftest.py); they are skip
   with an error "remark" = cut short = treated as failed).
   Reset with `python -m geo.db --clear-cache`. Open them in QGIS (localhost:5433, palgis/palgis).
 - GeoMOLG (https://geomolg.ps, Ministry of Local Government): ArcGIS Server 10.71 at
-  `orthophotos.geomolg.ps/adaptor/rest/services` (GEOMOLG_URL); every service answers only with a token (GEOMOLG_TOKEN).
+  `orthophotos.geomolg.ps/adaptor/rest/services` (GEOMOLG_URL); every service answers only with a token. With `GEOMOLG_USERNAME` + `GEOMOLG_PASSWORD`
+  `geomolg.token()` logs in to `.../adaptor/tokens/generateToken` itself (1-hour token tied to `GEOMOLG_REFERER`,
+  renewed before it ends and once more on ArcGIS error 498/499); else a ready `GEOMOLG_TOKEN` (expires, not renewed).
   Layers, field names and what each answers: `arcgis_server/layers.csv` (field names taken from the public GeoMOLG
   viewer configuration, not yet checked against the live service: `python -m scripts.check_servers` does that once a
-  token is set). Without a token every GeoMOLG step says "not available" and is never saved in the answer cache.
+  login is set). Without a login or token every GeoMOLG step says "not available" and is never saved in the answer cache.
   Layers are in EPSG:28191; we ask for lon/lat (outSR=4326) and measure in EPSG:32636 like everything else.
 - Embeddings: local `intfloat/multilingual-e5-base` (needs `passage: ` / `query: ` prefixes; handled in docs_server/embedder.py).
 

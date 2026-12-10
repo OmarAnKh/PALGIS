@@ -28,6 +28,9 @@ Open **<http://localhost:8000>** (API documentation: <http://localhost:8000/docs
 ~2.5 GB of packages (5–15 min); after that, start-up takes seconds. The database comes pre-loaded with OpenStreetMap
 data for all of Palestine, so maps, counts and routes work without downloading anything.
 
+Optional: official GeoMOLG layers (Areas A/B/C, master-plan zones…) need a Ministry of Local Government account in
+`.env` ([setup guide](docs/setup_guide.md), step 5); without it those questions say "not available".
+
 Run the tests: `docker compose run --rm app pytest`. Without Docker, or if something goes wrong:
 [docs/setup_guide.md](docs/setup_guide.md).
 
@@ -42,7 +45,7 @@ Run the tests: `docker compose run --rm app pytest`. Without Docker, or if somet
 | [Developer guide](docs/developer_guide.md) | The team, future maintainers | Repository layout, project rules, workflow, tests and evaluation, how to add tools / documents / data |
 | [Data sources](docs/data_sources.md) | Everyone | Every dataset: what, licence, date, limits; the indexed documents |
 | [OSM tools](docs/osm_tools.md) | Developers | The ready-made OpenStreetMap MCP server and why we add a fallback |
-| [Diagrams](docs/diagrams/) | Everyone | [Architecture (C4)](docs/diagrams/architecture.md), [sequence diagrams](docs/diagrams/sequence.md), images in `docs/diagrams/img/` |
+| [Diagrams](docs/diagrams/) | Everyone | [Architecture (C4)](docs/diagrams/architecture.md), [sequence diagrams](docs/diagrams/sequence.md), [GeoMOLG](docs/diagrams/geomolg.md), images in `docs/diagrams/img/` |
 
 All of the above in one file: [PalGIS_Documentation.pdf](docs/PalGIS_Documentation.pdf).
 

@@ -48,7 +48,7 @@ source_title, source_url}` or `{status: "not_available", reason, suggestion}`.
 | `get_census_indicator` | 2017 census figure (governorate level): `pop_total`, `age_5_9`, `age_10_14`, `age_5_14_share` |
 | `get_enrolment` | Basic-stage students per governorate and school year |
 
-**ArcGIS tools** (`arcgis_server/server.py`; GeoMOLG needs `GEOMOLG_TOKEN`): `list_geomolg_layers`,
+**ArcGIS tools** (`arcgis_server/server.py`; GeoMOLG needs a login in `.env`): `list_geomolg_layers`,
 `geomolg_at_point(lat, lon, layers?)`. Not given to the model directly: our `geomolg_at_point` calls the server's,
 and `geomolg_in_area` downloads features with `arcgis_server/geomolg.py` (thousands of features are too big for an
 MCP answer).
@@ -155,8 +155,11 @@ Copy `.env.example` to `.env`. Only `GROQ_API_KEY` is required.
 | `GEOFABRIK_URL` | Geofabrik "Israel and Palestine" extract | Source of the bulk OSM load |
 | `SAVED_RESULTS` | `1` | `0` turns the answer and step caches off |
 | `DISABLE_SERVERS` | empty | Comma-separated MCP servers to switch off |
-| `GEOMOLG_TOKEN` | empty | Access token for the GeoMOLG ArcGIS services (in `.env` only); empty = GeoMOLG "not available" |
+| `GEOMOLG_USERNAME`, `GEOMOLG_PASSWORD` | empty | GeoMOLG account (in `.env` only): the app logs in and renews its token by itself |
+| `GEOMOLG_REFERER` | `https://palgis.local` | The Referer our tokens are tied to (sent with every GeoMOLG request) |
+| `GEOMOLG_TOKEN` | empty | A ready token instead of the account (expires, not renewed); no account and no token = GeoMOLG "not available" |
 | `GEOMOLG_URL` | `https://orthophotos.geomolg.ps/adaptor/rest/services` | GeoMOLG ArcGIS REST services folder |
+| `GEOMOLG_TOKEN_URL` | `GEOMOLG_URL` with `/rest/services` → `/tokens/generateToken` | GeoMOLG token service (login) |
 | `DOCS_INDEX_DIR`, `FRONTEND_DIST` | project folders | Where the search index and the built web app are |
 
 ---

@@ -8,7 +8,7 @@
 3. Checks the Groq key, that GROQ_MODEL and GROQ_FALLBACK_MODEL are active, and that each
    one can make a tool call. If the default model is not available it lists the active
    models so the team can choose (we never guess).
-4. GeoMOLG (only if GEOMOLG_TOKEN is set in .env): asks every layer of arcgis_server/layers.csv for
+4. GeoMOLG (only if a GeoMOLG login or token is set in .env): asks every layer of arcgis_server/layers.csv for
    the features around central Ramallah and prints the classes it finds, so a wrong field name
    in layers.csv shows up as "(no value)". Without a token it only says GeoMOLG is off.
 """
@@ -122,9 +122,17 @@ RAMALLAH_BOX = (31.895, 35.195, 31.915, 35.215)   # about 2 km around Al-Manara 
 
 def check_geomolg() -> bool:
     print("\n" + "=" * 70, "\nGEOMOLG (official Ministry of Local Government layers)\n" + "=" * 70)
-    if not geomolg.token():
-        print("GEOMOLG_TOKEN is empty: the GeoMOLG layers are off (the app says they are not available).")
+    if not geomolg.has_access():
+        print("No GeoMOLG login (GEOMOLG_USERNAME + GEOMOLG_PASSWORD) or GEOMOLG_TOKEN in .env:")
+        print("the GeoMOLG layers are off (the app says they are not available).")
         return True   # optional source: not a failure
+    if geomolg.username():
+        try:
+            geomolg.token(renew=True)
+            print(f"✓ logged in to GeoMOLG as {geomolg.username()} (token valid for {geomolg.TOKEN_MINUTES} min)")
+        except Exception as e:   # wrong password, server down...
+            print(f"✗ {e}")
+            return False
     ok = True
     for key, row in geomolg.LAYERS.items():
         res = geomolg.features_in_box(key, RAMALLAH_BOX)

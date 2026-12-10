@@ -8,8 +8,10 @@ arcgis_server/layers.csv (add a row to use another layer; `python -m scripts.che
 Used by the arcgis MCP server (arcgis_server/server.py: small answers at a point) and directly by the agent
 (agent/tools.py geomolg_in_area: many features, like the Overpass downloads in agent/built_data.py).
 
-Access: the ArcGIS services answer only with a token. It goes in .env as GEOMOLG_TOKEN (never in the code).
-Without it, or if GeoMOLG does not answer, every function returns status "not_available" with the reason,
+Access: the ArcGIS services answer only with a token. Best: GEOMOLG_USERNAME + GEOMOLG_PASSWORD in .env; we log
+in to the token service ourselves, renew the token before it ends and once more if ArcGIS refuses it (498/499).
+Or a ready token in GEOMOLG_TOKEN (it cannot be renewed). Never in the code. Without either, or if GeoMOLG
+does not answer, every function returns status "not_available" with the reason,
 and the rest of the app keeps working (golden rule 10).
 
 Geometry: we ask ArcGIS for lon/lat (outSR=4326) GeoJSON; PostGIS measures it in metres (geo/helpers.py).
@@ -36,8 +38,9 @@ SOURCE_URL = "https://geomolg.ps"
 LAYERS_CSV = Path(__file__).with_name("layers.csv")
 
 NO_TOKEN = {"status": "not_available", "source": "GeoMOLG",
-            "reason": "لا يوجد تصريح وصول لطبقات جيومولج (GEOMOLG_TOKEN غير مضبوط) / "
-                      "No access to the GeoMOLG layers (GEOMOLG_TOKEN is not set)"}
+            "reason": "لا يوجد تصريح وصول لطبقات جيومولج (GEOMOLG_USERNAME/GEOMOLG_PASSWORD أو GEOMOLG_TOKEN "
+                      "غير مضبوط) / No access to the GeoMOLG layers (GEOMOLG_USERNAME/GEOMOLG_PASSWORD or "
+                      "GEOMOLG_TOKEN is not set)"}
 DOWN = {"status": "not_available", "source": "GeoMOLG",
         "reason": "خدمة جيومولج لا تستجيب حالياً / The GeoMOLG service is not answering right now"}
 
@@ -56,7 +59,59 @@ def load_layers() -> dict:
 LAYERS = load_layers()
 
 
-def token() -> str:
+# ------------------------------------------------------------------ access (login -> token)
+# The token service sits next to the REST folder: .../adaptor/rest/services -> .../adaptor/tokens/generateToken
+TOKEN_URL = os.getenv("GEOMOLG_TOKEN_URL", BASE_URL.replace("/rest/services", "/tokens/generateToken"))
+TOKEN_MINUTES = 60        # we ask for a 1-hour token and renew it 5 minutes before it ends
+RENEW_BEFORE_S = 5 * 60
+TOKEN_ERRORS = (498, 499)  # ArcGIS: 498 = token invalid or expired, 499 = token required
+WAIT_AFTER_FAILED_LOGIN_S = 5 * 60   # a wrong password is not tried again for 5 minutes (the account could lock)
+
+# the token we got with the username/password, when it ends, and the last failed login (time, message)
+_login = {"token": "", "expires": 0.0, "failed_at": 0.0, "failure": ""}
+
+
+def username() -> str:
+    return os.getenv("GEOMOLG_USERNAME", "").strip()
+
+
+def referer() -> str:
+    """Our tokens are tied to this Referer; every request sends it."""
+    return os.getenv("GEOMOLG_REFERER", "https://palgis.local").strip()
+
+
+def has_access() -> bool:
+    """True when .env has a username + password (preferred: the token renews itself) or a ready token."""
+    return bool((username() and os.getenv("GEOMOLG_PASSWORD")) or os.getenv("GEOMOLG_TOKEN", "").strip())
+
+
+def _new_token() -> None:
+    """Log in to the ArcGIS token service (POST, so the password is not in the URL) and keep the token."""
+    if time.time() - _login["failed_at"] < WAIT_AFTER_FAILED_LOGIN_S:
+        raise RuntimeError(_login["failure"] + " (not tried again for a few minutes)")
+    r = requests.post(TOKEN_URL, data={"username": username(), "password": os.getenv("GEOMOLG_PASSWORD", ""),
+                                       "client": "referer", "referer": referer(),
+                                       "expiration": TOKEN_MINUTES, "f": "json"},
+                      headers={**HEADERS, "Referer": referer()}, timeout=TIMEOUT_S)
+    r.raise_for_status()
+    data = r.json()
+    if "token" not in data:   # wrong username/password -> {"error": {...}}
+        err = data.get("error") or {}
+        _login["failed_at"] = time.time()
+        _login["failure"] = f"GeoMOLG login failed: {err.get('message') or 'no token in the answer'}"
+        raise RuntimeError(_login["failure"])
+    _login["token"] = data["token"]
+    # "expires" = milliseconds since 1970; if it is missing, trust the minutes we asked for
+    _login["expires"] = data.get("expires", 0) / 1000 or time.time() + TOKEN_MINUTES * 60
+
+
+def token(renew: bool = False) -> str:
+    """The token to send. With a username/password: our own token, renewed before it ends (or when renew=True).
+    Otherwise the ready token GEOMOLG_TOKEN from .env (it cannot be renewed). "" = no access."""
+    if username() and os.getenv("GEOMOLG_PASSWORD"):
+        if renew or time.time() > _login["expires"] - RENEW_BEFORE_S:
+            _new_token()
+        return _login["token"]
     return os.getenv("GEOMOLG_TOKEN", "").strip()
 
 
@@ -68,20 +123,28 @@ def layer_info(key: str) -> dict:
 
 
 def list_layers() -> dict:
-    """All catalogue layers and whether we can reach them (a token is set)."""
-    return {"status": "ok" if token() else "not_available", "access": bool(token()),
+    """All catalogue layers and whether we can reach them (a login or a token is set)."""
+    return {"status": "ok" if has_access() else "not_available", "access": has_access(),
             "layers": [{**layer_info(k), "use_for": LAYERS[k]["use_for"],
                         "openstreetmap_has_it": LAYERS[k]["osm_has"]} for k in LAYERS]}
 
 
 # ------------------------------------------------------------------ one ArcGIS request
 def _query(key: str, params: dict) -> dict:
-    """GET .../<service>/MapServer/<layer>/query. Raises RuntimeError if ArcGIS sends back an error."""
+    """GET .../<service>/MapServer/<layer>/query. Raises RuntimeError if ArcGIS sends back an error.
+    If the token was refused (498/499) and we can log in, we get a new token and try once more."""
     row = LAYERS[key]
     url = f"{BASE_URL}/{row['service']}/MapServer/{row['layer_id']}/query"
-    r = requests.get(url, params={**params, "token": token()}, headers=HEADERS, timeout=TIMEOUT_S)
-    r.raise_for_status()
-    data = r.json()
+    headers = {**HEADERS, "Referer": referer()}
+    data = {}
+    for attempt in (1, 2):
+        r = requests.get(url, params={**params, "token": token(renew=attempt == 2)}, headers=headers,
+                         timeout=TIMEOUT_S)
+        r.raise_for_status()
+        data = r.json()
+        code = (data.get("error") or {}).get("code")
+        if code not in TOKEN_ERRORS or not username():
+            break
     if "error" in data:   # ArcGIS answers HTTP 200 with {"error": {...}} (e.g. 498/499 = token problem)
         err = data["error"]
         raise RuntimeError(f"ArcGIS error {err.get('code')}: {err.get('message')}")
@@ -103,7 +166,7 @@ def clean(attributes: dict) -> dict:
 def at_point(lat: float, lon: float, keys: list[str] | None = None) -> dict:
     """The attributes of every catalogue layer (with point_fields) at a point.
     -> {"status": "ok", "layers": [{"layer", "name_ar", "name_en", "found", "features": [...]}, ...]}"""
-    if not token():
+    if not has_access():
         return NO_TOKEN
     keys = [k for k in (keys or LAYERS) if k in LAYERS and LAYERS[k]["point_fields"]]
     if not keys:
@@ -136,7 +199,7 @@ def features_in_box(key: str, bbox: tuple) -> dict:
     -> {"status": "ok", "layer": {...}, "features": [...], "count", "truncated", "source"}"""
     if key not in LAYERS:
         return {"status": "unknown_layer", "known_layers": list(LAYERS)}
-    if not token():
+    if not has_access():
         return NO_TOKEN
     cache_key = (key, tuple(round(v, 3) for v in bbox))
     saved = _cache.get(cache_key)

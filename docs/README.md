@@ -9,7 +9,7 @@
 | [Developer guide](developer_guide.md) | The team, future maintainers | Repository layout, project rules, workflow, tests and evaluation, how to add tools / documents / data |
 | [Data sources](data_sources.md) | Everyone | Every dataset: what, licence, date, limits; the indexed documents |
 | [OSM tools](osm_tools.md) | Developers | The ready-made OpenStreetMap MCP server and why we add a fallback |
-| [Diagrams](diagrams/) | Everyone | [Architecture (C4)](diagrams/architecture.md), [sequence diagrams](diagrams/sequence.md), images in `diagrams/img/` |
+| [Diagrams](diagrams/) | Everyone | [Architecture (C4)](diagrams/architecture.md), [sequence diagrams](diagrams/sequence.md), [GeoMOLG](diagrams/geomolg.md), images in `diagrams/img/` |
 
 Other files: `CLAUDE.md` (the team's working notes and rules), `demo_questions.txt` (the demo script),
 `tests/test_questions.csv` (evaluation questions), `ERD-01 PalGIS Assistant v0.3.pdf` (requirements).

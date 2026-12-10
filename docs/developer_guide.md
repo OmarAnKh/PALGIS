@@ -125,6 +125,18 @@ docker compose exec -T db pg_dump -U palgis -d palgis --no-owner --no-privileges
 Keep each file under 50 MB (GitHub refuses files over 100 MB): split into `21_…`, `22_…` if needed.
 Test it on an empty database before committing.
 
+### Add or check a GeoMOLG layer
+GeoMOLG layers are the rows of `arcgis_server/layers.csv` (service, layer id, geometry, the field with the class,
+the fields shown at a point). Add a row, add its key to `GeomolgLayer` (and `GeomolgPointLayer` if it has point
+fields) in `agent/tools.py`, a `geomolg_<key>` row in `pcbs_server/data/layer_catalogue.csv`, then run
+`python -m scripts.check_servers`: with access set it downloads every layer around central Ramallah and prints the
+classes, so a wrong field name shows as "(no value)". Only official layers that OSM does not have; parcels,
+checkpoints and settlements are out of scope (CLAUDE.md rule 7).
+Access (`arcgis_server/geomolg.py`): `token()` logs in to `.../adaptor/tokens/generateToken` with
+`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD` (POST, 1-hour token tied to `GEOMOLG_REFERER`), renews it 5 minutes before
+it ends and once more when ArcGIS answers 498/499; a failed login is not retried for 5 minutes. Tests never call the
+real server: `agent/tests/test_geomolg.py` uses a fake ArcGIS server and a fake token service.
+
 ### Change the system prompt
 Edit `agent/prompts.py` (rules are numbered). The prompt is part of the data version, so saved answers are
 invalidated automatically. Run the evaluation afterwards.
@@ -142,7 +154,9 @@ npm install @mermaid-js/mermaid-cli           # in any folder outside the projec
 #   PUPPETEER_SKIP_DOWNLOAD=1 before install, and a puppeteer.json with {"executablePath": "<path to chrome>"} (-p puppeteer.json)
 npx mmdc -i docs/diagrams/architecture.md -o docs/diagrams/img/architecture.png -c docs/diagrams/mermaid.json -s 2 -b white
 ```
-Rename the outputs (`architecture-1.png`, …) to the names the pages use (`architecture_context.png`, …).
+Rename the outputs to the names the pages use: `architecture-1/2` → `architecture_context` / `architecture_containers`,
+`sequence-1/2` → `sequence_ask` / `sequence_report`, `geomolg-1/2` → `geomolg_architecture` / `geomolg_sequence`
+(PNG and SVG). Run one `mmdc` at a time: two at once can fail to start Chrome.
 Keep Arabic out of the diagram labels: the image renderer draws mixed Arabic / English in the wrong order.
 
 ## 6. Troubleshooting (development)
@@ -154,6 +168,7 @@ Keep Arabic out of the diagram labels: the image renderer draws mixed Arabic / E
 | "Groq usage limit" all the time | The free daily token quota is used up (200,000 tokens per model); wait, or test with saved answers |
 | A route says "network being prepared" | The routing network is built in the background after start (~20 s) |
 | An MCP server shows "Error" | `python -m scripts.check_servers`; switch one off with `DISABLE_SERVERS` |
+| GeoMOLG says "not available" in tests or locally | Tests always run without GeoMOLG access (conftest.py empties the login and token); locally see [setup_guide.md](setup_guide.md) step 5 and its troubleshooting rows |
 | Old data after pulling a new seed | The seed loads only into an empty volume: run `scripts.load_osm`, or `docker compose down -v` (**deletes the local database**) |
 
 More start-up problems: [setup_guide.md](setup_guide.md#a-with-docker-recommended).

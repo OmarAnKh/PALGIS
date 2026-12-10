@@ -2,7 +2,8 @@
 
 This document explains **how the system is built and why**. It follows a shortened
 [arc42](https://arc42.org/overview) template; the diagrams use the [C4 model](https://c4model.com/).
-Editable diagram sources: [`diagrams/architecture.md`](diagrams/architecture.md), [`diagrams/sequence.md`](diagrams/sequence.md).
+Editable diagram sources: [`diagrams/architecture.md`](diagrams/architecture.md), [`diagrams/sequence.md`](diagrams/sequence.md),
+[`diagrams/geomolg.md`](diagrams/geomolg.md).
 
 Contents: [1 Goals](#1-introduction-and-goals) · [2 Constraints](#2-constraints) · [3 Context](#3-context-and-scope) ·
 [4 Solution strategy](#4-solution-strategy) · [5 Building blocks](#5-building-blocks) · [6 Runtime](#6-runtime-view) ·
@@ -70,7 +71,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | OpenStreetMap | Facilities, roads, buildings, outlines, place names | Bulk load from the Geofabrik extract; on-demand Overpass / Nominatim |
 | PCBS | Population projections 2017–2026, census 2017, enrolment | Downloaded once into CSV files |
 | Ministry of Local Government | Building regulations (PDF) | Downloaded once and indexed |
-| GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; needs an access token (`GEOMOLG_TOKEN`) |
+| GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; needs a GeoMOLG account (`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD`; the app gets and renews the token) |
 
 ---
 
@@ -139,7 +140,17 @@ A vision model writes the title, summary, findings and up to 3 recommendations f
 tool results and the map image. `check_numbers` removes every sentence containing a number that is not in those
 inputs. If the model fails, the report shows the data only. The user prints it or saves it as PDF.
 
-### 6.3 Failure behaviour
+### 6.3 GeoMOLG layers
+
+![GeoMOLG sequence](diagrams/img/geomolg_sequence.png)
+
+A point question (`geomolg_at_point`) goes through the arcgis MCP server, one small query per layer. An area question
+(`geomolg_in_area`, and `built_up` when OSM has no buildings) downloads the features directly with
+`arcgis_server/geomolg.py` (pages of 1,000, at most 20,000, kept in memory for 24 h); PostGIS clips them to the
+study area and measures dunams and % per class. Every query carries a token: the app logs in with the account in
+`.env` and renews the token itself. Diagrams: [`diagrams/geomolg.md`](diagrams/geomolg.md).
+
+### 6.4 Failure behaviour
 
 | Failure | What the user sees |
 |---|---|
@@ -148,6 +159,8 @@ inputs. If the model fails, the report shows the data only. The user prints it o
 | An MCP server does not start or answer in 20 s | That server is marked unavailable in the status panel; the rest works |
 | OpenStreetMap unreachable | An older saved download is used and its date is given; otherwise a clear message |
 | PostGIS down | Banner «قاعدة البيانات المكانية غير متاحة» / "The spatial database is not available" |
+| GeoMOLG: no account/token, login refused or token refused | "GeoMOLG is not available" with the reason (in the user's language); never saved as an answer; the rest works |
+| GeoMOLG token expired during use | The app logs in again and repeats the query once; the user sees nothing |
 | Place not found / ambiguous | The assistant asks which locality is meant |
 
 ---
@@ -216,6 +229,9 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
   forgotten after 12 hours unused.
 - Sent to Groq: the question, the last 4 questions and answers, short tool summaries, and (for reports) the map image.
   No personal data is needed to use the system.
+- GeoMOLG: the account (`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD`) or token lives only in `.env`. The password is
+  sent only to the GeoMOLG token service (HTTPS POST, never in a URL), never to Groq, and never appears in an answer
+  or the tool log. After a refused login the app waits 5 minutes so the account is not locked.
 - The API key lives only in `.env` (git-ignored). The database password is a local development password, and the
   database port is bound to `127.0.0.1`.
 - The model cannot run SQL: tools use fixed, parameterised queries.
@@ -238,6 +254,7 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | D10 | Docker Compose with a seeded database | Manual install | One command on any laptop |
 | D11 | Our own small read-only ArcGIS MCP server | An existing one | No established open-source ArcGIS REST MCP server was found |
 | D13 | Choose the source by question type: OSM for what is mapped, GeoMOLG for official planning layers; `built_up` falls back to GeoMOLG buildings in code | Let the model pick freely between two building sources | The professor's rule (OSM when it can answer, otherwise GeoMOLG); a fixed rule in code is predictable and testable |
+| D14 | GeoMOLG access by account: the app gets a 1-hour token itself and renews it (2026-12-10) | A ready token pasted in `.env` (still supported) | Tokens expire (default 20 min, at most a year) and a dead token on demo day breaks every GeoMOLG answer; an account renews itself |
 | D12 | Overpass fallback next to `osm-mcp-server` | MCP server only | Its `search_category` drops features mapped as areas and gets HTTP 406 (no User-Agent); see [osm_tools.md](osm_tools.md) |
 
 ---
@@ -268,7 +285,7 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
 | "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; combine with GeoMOLG zones (`geomolg_in_area`) and population density later |
 | Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
-| GeoMOLG layers | The ArcGIS services need a token; field names in `layers.csv` come from the public viewer configuration and are not yet checked live; West Bank only | Put the token in `.env`, run `scripts.check_servers`; until then answers say "not available" |
+| GeoMOLG layers | The ArcGIS services need a token. **Status 2026-12-10: no working access yet** (the account we got is refused with 401 "Invalid credentials", a ready token with 498 "Invalid Token"), so these answers say "not available". Field names in `layers.csv` come from the public viewer configuration and are not yet checked live; West Bank only | Ask the Ministry for an ArcGIS Server account that can generate tokens; then put it in `.env` and run `scripts.check_servers` |
 | Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
 | Temperature 0 | Reduces but does not remove variation in wording | Saved results give identical repeat answers |
 | Sessions in memory | Lost on restart; single server | Fine for a local demo |

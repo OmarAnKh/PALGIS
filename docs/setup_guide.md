@@ -9,6 +9,19 @@
    This starts the PostGIS database (`db`) and the app (`app`); the app waits until the database is ready.
 4. Optional, once: download and index the regulation PDFs:
    `docker compose run --rm app python -m scripts.download_documents`
+5. Optional: GeoMOLG access (official Ministry of Local Government layers: master-plan zones and their building
+   rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites). Without it everything else
+   works and these questions get "GeoMOLG is not available". You need an account from the Ministry that can
+   create ArcGIS tokens (test it at <https://orthophotos.geomolg.ps/adaptor/tokens/>). Put it in `.env`:
+   ```
+   GEOMOLG_USERNAME=...
+   GEOMOLG_PASSWORD='...'      # single quotes if it contains $ or #
+   ```
+   The app logs in by itself and renews its 1-hour token. Instead of an account you can paste a ready token in
+   `GEOMOLG_TOKEN` (made on that page with Client = HTTP Referer, Referer = `https://palgis.local`; leave the
+   username and password empty, or they are used first). A ready token is not renewed: note its end date.
+   Check it: `docker compose run --rm app python -m scripts.check_servers` (GEOMOLG section), then
+   `docker compose up -d --force-recreate app` so the app reads the new `.env`.
 
 Troubleshooting
 
@@ -22,6 +35,9 @@ Troubleshooting
 | `osm: error` in "حالة الخوادم" | the OSM server could not start; other features still work. Run `scripts.check_servers` |
 | Building questions outside Ramallah & Al-Bireh are slow the first time | buildings there are downloaded on demand from public Overpass and then saved for 7 days. Preload a governorate with `scripts.load_osm --buildings <governorate>` and ask the demo questions once before the demo |
 | Ran an older version before: no data outside Ramallah, or no routes | the seed is loaded only into an EMPTY database volume, so your old one was kept. Either `docker compose run --rm app python -m scripts.load_osm` (downloads the OSM extract, a few minutes), or `docker compose down -v` then `docker compose up --build` (**deletes your local database**, which only holds downloaded map data and saved answers) |
+| GeoMOLG questions say "not available" | No GeoMOLG account or token in `.env`, or `.env` changed but the app was not restarted: see step 5, then `docker compose up -d --force-recreate app` |
+| `check_servers`: "GeoMOLG login failed … Invalid credentials" (401) | The token service refuses the username/password. Test them at <https://orthophotos.geomolg.ps/adaptor/tokens/>: if they fail there too, ask the Ministry for an ArcGIS Server account that can generate tokens. If they work there, check `.env` (quotes around a password with `$` or `#`). After a failed login the app waits 5 minutes before trying again |
+| `check_servers`: every GeoMOLG layer "not answering" with "Expecting value", or "Invalid Token" (498) | The ready token in `GEOMOLG_TOKEN` was refused: expired, or made for another Referer/IP. Make a new one (step 5) |
 | Need to reset cached OSM data | `docker compose run --rm app python -m geo.db --clear-cache` (or delete everything, database included: `docker compose down -v`) |
 
 ## B. Without Docker (Windows or Linux)
@@ -62,7 +78,8 @@ npx @modelcontextprotocol/inspector python -m docs_server.server
 ## E. Demo checklist
 
 1. No yellow SAMPLE banner (all PCBS rows are official).
-2. `scripts.check_servers` passes.
+2. `scripts.check_servers` passes. If you use GeoMOLG with a ready token, make sure it is still valid on demo day
+   (or use an account: its token renews itself).
 3. The seeded database already has the OSM data. For buildings in another governorate run
    `docker compose run --rm app python -m scripts.load_osm --buildings <governorate>`. Then ask the demo questions
    once before presenting (`demo_questions.txt`): they are saved and come back instantly (⚡).

@@ -18,7 +18,7 @@ flowchart TB
     osm["<b>OpenStreetMap</b><br/>[External system]<br/><small>Geofabrik daily extract (bulk load),<br/>Overpass + Nominatim (on demand)</small>"]
     pcbs["<b>PCBS</b><br/>[External data source]<br/><small>Population 2017–2026, census 2017,<br/>enrolment (loaded once as CSV)</small>"]
     molg["<b>Ministry of Local Government</b><br/>[External data source]<br/><small>Building regulations<br/>(PDFs, downloaded once and indexed)</small>"]
-    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Official MoLG layers: zones + building rules,<br/>Areas A/B/C, land value, sites (needs a token)</small>"]
+    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Official MoLG layers: zones + building rules,<br/>Areas A/B/C, land value, sites (needs an account)</small>"]
 
     user -- "Asks questions, selects areas on the map<br/>[HTTP, browser]" --> palgis
     palgis -- "Answers, maps, tables, steps + reasons, reports" --> user
@@ -54,14 +54,14 @@ flowchart LR
         api["<b>Backend API</b><br/>[FastAPI]<br/><small>Sessions, /api/ask, /api/area/*,<br/>/api/report/*, report pages</small>"]
         agent["<b>Agent</b><br/>[LangChain + Groq]<br/><small>Picks tools (max 6 calls),<br/>writes the answer. Logs each<br/>step with its reason.</small>"]
         cache["<b>Saved results</b><br/>[answer_cache, step_cache]<br/><small>Same meaning → saved answer,<br/>7 days</small>"]
-        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, locality report</small>"]
+        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, locality report,<br/>documents, GeoMOLG at a point / in an area</small>"]
         hub["<b>MCP hub</b><br/>[mcp_hub.py]<br/><small>One stdio session per server</small>"]
 
         subgraph mcp["MCP servers (separate processes)"]
             mpcbs["<b>pcbs</b><br/><small>6 tools over CSV files</small>"]
             mdocs["<b>docs</b><br/><small>Hybrid RAG search:<br/>vectors + BM25</small>"]
             mosm["<b>osm</b><br/><small>osm-mcp-server (PyPI)</small>"]
-            marc["<b>arcgis</b><br/><small>GeoMOLG layers</small>"]
+            marc["<b>arcgis</b><br/><small>GeoMOLG at a point<br/>(our own server)</small>"]
         end
 
         csv[("<b>PCBS CSV files</b><br/><small>pcbs_server/data/</small>")]
@@ -75,7 +75,7 @@ flowchart LR
     subgraph ext["External services"]
         groq["<b>Groq API</b><br/><small>gpt-oss, qwen vision</small>"]
         osm["<b>OpenStreetMap</b><br/><small>Overpass, Nominatim</small>"]
-        arcgis["<b>GeoMOLG ArcGIS</b>"]
+        arcgis["<b>GeoMOLG ArcGIS</b><br/><small>Token service + map layers<br/>(MoLG account)</small>"]
     end
 
     user --> fe
@@ -86,7 +86,7 @@ flowchart LR
     agent --> cache
     agent -- "tool calls" --> tools
     agent -- "PCBS tools" --> hub
-    tools -- "docs + OSM search" --> hub
+    tools -- "docs, OSM search,<br/>GeoMOLG at a point" --> hub
     hub --> mpcbs & mdocs & mosm & marc
     mpcbs --> csv
     mdocs --> idx
@@ -94,7 +94,8 @@ flowchart LR
     cache -- "SQL" --> db
     tools -- "on-demand downloads" --> osm
     mosm --> osm
-    marc -.-> arcgis
+    marc -. "query + token" .-> arcgis
+    tools -. "GeoMOLG area downloads<br/>(login, token)" .-> arcgis
 
     classDef container fill:#438dd5,stroke:#2e6295,color:#fff
     classDef store fill:#2f7d4f,stroke:#1f5535,color:#fff

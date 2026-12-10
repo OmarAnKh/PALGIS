@@ -91,6 +91,64 @@ def test_at_point_sends_the_token_and_cleans_the_fields(token, monkeypatch):
     assert params["token"] == "test-token" and params["geometry"] == "35.205,31.905"
 
 
+@pytest.fixture
+def login(monkeypatch):
+    """A username/password in .env and a fake token service that counts the logins."""
+    monkeypatch.setenv("GEOMOLG_USERNAME", "student")
+    monkeypatch.setenv("GEOMOLG_PASSWORD", "secret")
+    monkeypatch.setitem(geomolg._login, "token", "")
+    monkeypatch.setitem(geomolg._login, "expires", 0.0)
+    monkeypatch.setitem(geomolg._login, "failed_at", 0.0)
+    geomolg._cache.clear()
+    logins = []
+
+    def fake_post(url, data, headers, timeout):
+        logins.append(data)
+        assert url.endswith("/adaptor/tokens/generateToken") and headers["Referer"] == data["referer"]
+        if data["password"] != "secret":
+            return FakeResponse({"error": {"code": 400, "message": "Invalid username or password."}})
+        return FakeResponse({"token": f"token-{len(logins)}", "expires": (geomolg.time.time() + 3600) * 1000})
+
+    monkeypatch.setattr(geomolg.requests, "post", fake_post)
+    return logins
+
+
+def test_login_gets_a_token_once_and_sends_the_referer(login, monkeypatch):
+    sent = []
+
+    def fake_get(url, params, headers, timeout):
+        sent.append((params["token"], headers["Referer"]))
+        return FakeResponse({"features": []})
+
+    monkeypatch.setattr(geomolg.requests, "get", fake_get)
+    assert geomolg.has_access() and geomolg.list_layers()["access"] is True
+    assert geomolg.at_point(31.905, 35.205, ["landuse", "abc_areas"])["status"] == "ok"
+    assert len(login) == 1 and login[0]["client"] == "referer"   # one login, reused for both layers
+    assert sent == [("token-1", geomolg.referer())] * 2
+
+
+def test_refused_token_is_renewed_once(login, monkeypatch):
+    def fake_get(url, params, headers, timeout):
+        if params["token"] == "token-1":   # the first token has expired on the server
+            return FakeResponse({"error": {"code": 498, "message": "Invalid Token"}})
+        return FakeResponse({"features": [{"attributes": {"LandClassificationValue_English": "Area C"}}]})
+
+    monkeypatch.setattr(geomolg.requests, "get", fake_get)
+    res = geomolg.at_point(31.905, 35.205, ["abc_areas"])
+    assert res["status"] == "ok" and res["layers"][0]["found"] and len(login) == 2
+
+
+def test_wrong_password_is_a_clear_not_available(login, monkeypatch):
+    monkeypatch.setenv("GEOMOLG_PASSWORD", "wrong")
+    monkeypatch.setattr(geomolg.requests, "get", lambda *a, **k: pytest.fail("no query without a token"))
+    res = geomolg.features_in_box("abc_areas", (31.9, 35.2, 31.91, 35.21))
+    assert res["status"] == "not_available" and "login failed" in res["error"]
+    assert "wrong" not in json.dumps(res)   # the password never appears in an answer
+    # every layer at a point fails too, but the wrong password is sent only once (the account could lock)
+    assert geomolg.at_point(31.905, 35.205)["status"] == "not_available"
+    assert len(login) == 1
+
+
 def test_features_in_box_pages_maps_fields_and_is_saved(token, monkeypatch):
     calls = []
 

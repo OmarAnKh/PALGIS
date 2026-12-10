@@ -4,7 +4,7 @@ Why custom: we found no well-established open-source ArcGIS REST MCP server to i
 offers the two things the agent asks GeoMOLG for at a point. The real work is in arcgis_server/geomolg.py
 (also used by the agent for whole areas); the layers are the rows of arcgis_server/layers.csv.
 
-Access needs GEOMOLG_TOKEN in .env. Without it, or if GeoMOLG does not answer, the tools return
+Access needs GEOMOLG_USERNAME + GEOMOLG_PASSWORD (or a ready GEOMOLG_TOKEN) in .env. Without it, or if GeoMOLG does not answer, the tools return
 status "not_available" and the rest of the app keeps working.
 """
 from mcp.server.fastmcp import FastMCP
