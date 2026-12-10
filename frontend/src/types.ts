@@ -71,6 +71,34 @@ export type Layer =
   | { kind: 'population_change'; year: string; features: PopulationChangePoint[] }
   | { kind: 'facilities'; facility_type: FacilityType; features: Facility[] }
   | { kind: 'route'; geojson: GeoJsonObject | null; start: RoutePlace; end: RoutePlace }
+  | { kind: 'geomolg'; layer: string; name_ar: string; name_en: string; geometry: OfficialGeometry;
+      geojson: GeoJsonObject | null; classes: OfficialClass[] }
+
+/** An official GeoMOLG layer (Ministry of Local Government): its shapes and its classes. */
+export type OfficialGeometry = 'polygon' | 'line' | 'point'
+
+/** One class of an official layer, e.g. a master-plan zone or Area C (English only when the layer has it). */
+export interface OfficialClass {
+  category: string
+  category_en: string
+}
+
+/** A class of an official layer inside the study area (dunams and % for polygons, km for lines). */
+export interface OfficialClassRow extends OfficialClass {
+  count: number
+  dunams?: number
+  percent?: number | null
+  km?: number
+}
+
+/** One value of an official layer at a point (field names come from GeoMOLG as they are). */
+export interface OfficialPointRow {
+  layer: string
+  name_ar: string
+  name_en: string
+  field: string
+  value: string | number
+}
 
 /** One end of a route: where it starts or ends (name is '' for a point set on the map). */
 export interface RoutePlace {
@@ -127,6 +155,9 @@ export type Table =
   | { kind: 'built_up'; area: AreaNames; rows: { indicator: string; value: number | null; road_class?: string }[] }
   | { kind: 'route'; distance_km: number; minutes: number; from: AreaNames; to: AreaNames;
       rows: { name: string; name_en: string; km: number }[] }
+  | { kind: 'geomolg'; layer: string; geometry: OfficialGeometry; layer_name: AreaNames; area: AreaNames;
+      rows: OfficialClassRow[] }
+  | { kind: 'geomolg_point'; lat: number; lon: number; rows: OfficialPointRow[] }
 
 export type Chart =
   | { kind: 'population'; area: AreaNames; rows: { year: number; population: number }[] }

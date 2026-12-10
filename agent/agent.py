@@ -36,7 +36,9 @@ load_dotenv()
 MAX_TOOL_CALLS = 6
 HISTORY_TURNS = 4          # previous question/answer pairs sent to the model (tool results are dropped)
 DESCRIPTION_CHARS = 400    # keep tool descriptions short (Groq token limits)
-MCP_TOOLS_FOR_LLM = {"pcbs": None, "arcgis": None}   # None = all tools of that server
+# MCP tools given to the model directly (None = all tools of that server). The ArcGIS (GeoMOLG) tools are
+# used through our own geomolg_at_point / geomolg_in_area tools (agent/tools.py), which add the map and table.
+MCP_TOOLS_FOR_LLM = {"pcbs": None}
 
 # Fixed messages shown to the user, in both languages (S.language picks one)
 MESSAGES = {

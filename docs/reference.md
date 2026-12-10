@@ -11,8 +11,8 @@ Contents: [Tools](#1-tools-the-model-can-call) · [MCP servers](#2-mcp-servers) 
 
 ## 1. Tools the model can call
 
-18 tools in total: 10 written by us, 6 PCBS tools and 2 ArcGIS tools. The ArcGIS tools are offered only when that
-server starts. Every tool also takes an optional `reason` (one sentence: why this step is needed).
+18 tools in total: 12 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
+this step is needed).
 
 **Analysis tools** (`agent/tools.py`)
 
@@ -28,8 +28,13 @@ server starts. Every tool also takes an optional `reason` (one sentence: why thi
 | `facility_rates` | `localities[]`, `facility_types?` | Facility counts and facilities per 1,000 residents; compares localities |
 | `locality_report` | `locality_name?` | Builds the one-page locality report |
 | `search_documents` | `query`, `municipality?`, `doc_type?` | Searches the regulations (calls the docs MCP server); returns cited passages |
+| `geomolg_at_point` | `layers?` | Official GeoMOLG data at the clicked point (arcgis MCP server): master-plan zone with its building rules, Area A/B/C, agricultural value, reserve, land cover |
+| `geomolg_in_area` | `layer` | One official GeoMOLG layer in the study area: dunams and % per class (counts for archaeological sites), drawn on the map |
 
 `facility_type` is one of `schools`, `health`, `pharmacies`, `parks` (OSM tags in `geo/osm_fallback.py`).
+GeoMOLG `layer` is one of `landuse`, `abc_areas`, `agri_value`, `reserves`, `land_cover`, `archaeology`, `buildings`
+(the rows of `arcgis_server/layers.csv`). `built_up` uses the GeoMOLG `buildings` layer by itself when OpenStreetMap
+has no mapped buildings in the area or is unavailable.
 
 **PCBS tools** (`pcbs_server/server.py`). Each returns `{status: "ok", value, unit, year, data_type, geography,
 source_title, source_url}` or `{status: "not_available", reason, suggestion}`.
@@ -43,8 +48,10 @@ source_title, source_url}` or `{status: "not_available", reason, suggestion}`.
 | `get_census_indicator` | 2017 census figure (governorate level): `pop_total`, `age_5_9`, `age_10_14`, `age_5_14_share` |
 | `get_enrolment` | Basic-stage students per governorate and school year |
 
-**ArcGIS tools** (`arcgis_server/server.py`, off while `GEOMOLG_LANDUSE_URL` is empty): `describe_landuse_layer`,
-`landuse_at_point(lat, lon)`.
+**ArcGIS tools** (`arcgis_server/server.py`; GeoMOLG needs `GEOMOLG_TOKEN`): `list_geomolg_layers`,
+`geomolg_at_point(lat, lon, layers?)`. Not given to the model directly: our `geomolg_at_point` calls the server's,
+and `geomolg_in_area` downloads features with `arcgis_server/geomolg.py` (thousands of features are too big for an
+MCP answer).
 
 ---
 
@@ -59,7 +66,7 @@ not answer within 20 s, is marked unavailable. To switch a server off, set `"ena
 | `osm` | PyPI `osm-mcp-server` 0.1.1 (not ours, see [osm_tools.md](osm_tools.md)) | `search_category` and others | No – used inside our tools |
 | `pcbs` | `pcbs_server/` | 6 (above) | Yes, all |
 | `docs` | `docs_server/` | `list_documents`, `search_documents`, `get_passage` | Through our `search_documents` wrapper |
-| `arcgis` | `arcgis_server/` | 2 (above) | Yes, when running |
+| `arcgis` | `arcgis_server/` | 2 (above) | No – used inside our GeoMOLG tools |
 
 ---
 
@@ -124,7 +131,7 @@ The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `fe
 | `pcbs_server/data/localities_review.csv` | 68 localities that could not be placed automatically (fill lat / lon to add them) |
 | `geo/data/palestine_regions.geojson` | Governorate and region outlines |
 | `docs_server/documents/catalogue.csv` + PDFs | The 6 indexed documents (5 MoLG regulations + Ramallah permit leaflet) |
-| `tests/test_questions.csv`, `tests/results.csv` | The 45 evaluation questions and the latest results |
+| `tests/test_questions.csv`, `tests/results.csv` | The 48 evaluation questions and the latest results |
 
 Where each dataset comes from, and its licence: [data_sources.md](data_sources.md).
 
@@ -148,7 +155,8 @@ Copy `.env.example` to `.env`. Only `GROQ_API_KEY` is required.
 | `GEOFABRIK_URL` | Geofabrik "Israel and Palestine" extract | Source of the bulk OSM load |
 | `SAVED_RESULTS` | `1` | `0` turns the answer and step caches off |
 | `DISABLE_SERVERS` | empty | Comma-separated MCP servers to switch off |
-| `GEOMOLG_LANDUSE_URL` | empty (in `mcp_servers.json` → `arcgis.env`) | ArcGIS land-use layer URL (`https://…/arcgis/rest/services/…/MapServer/0`); empty = off |
+| `GEOMOLG_TOKEN` | empty | Access token for the GeoMOLG ArcGIS services (in `.env` only); empty = GeoMOLG "not available" |
+| `GEOMOLG_URL` | `https://orthophotos.geomolg.ps/adaptor/rest/services` | GeoMOLG ArcGIS REST services folder |
 | `DOCS_INDEX_DIR`, `FRONTEND_DIST` | project folders | Where the search index and the built web app are |
 
 ---
@@ -163,7 +171,7 @@ Run from the project folder. With Docker, prefix Python commands with `docker co
 | Stop | `Ctrl+C` or `docker compose down` (never `down -v` unless you want to delete the database) |
 | Unit tests (offline) | `pytest` |
 | Check servers, PostGIS and Groq models | `python -m scripts.check_servers` |
-| Evaluation (45 questions → `tests/results.csv`) | `python -m scripts.run_eval` (`--only N1 N2`, `--model …`) |
+| Evaluation (48 questions → `tests/results.csv`) | `python -m scripts.run_eval` (`--only N1 N2`, `--model …`) |
 | Ask from the command line | `python -m agent.cli "كم عدد الصيدليات في البيرة؟"` |
 | Database status / clear saved OSM data and results | `python -m geo.db` / `python -m geo.db --clear-cache` |
 | Load OSM facilities, roads, routing network (Geofabrik) | `python -m scripts.load_osm` (`--force`, `--buildings <governorate>`, `--boundaries`, `--outlines`) |

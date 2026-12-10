@@ -463,3 +463,74 @@ def buildings_near_road(clip_area: dict, roads_key: str, buildings_key: str, dis
             "footprint_dunams": round(row["footprint_m2"] / DUNAM_M2, 1) if found else 0,
             "road_map": row["road_map"] if found else None, "buffer_map": row["buffer_map"] if found else None,
             "buildings_map": row["buildings_map"]}
+
+
+# ------------------------------------------------------------------ official layers (GeoMOLG)
+GEOMETRY_DIM = {"point": 1, "line": 2, "polygon": 3}   # ST_CollectionExtract type numbers
+MAP_POINTS_LIMIT = 1000   # at most this many points of an official layer are sent to the map
+
+
+def summarise_layer(study_area: dict, features: list[dict], geometry: str) -> dict:
+    """Features of an official layer (GeoJSON lon/lat, properties "category", "category_en", "name") inside
+    the study area, grouped by category and measured in metres (UTM 36N):
+      polygon  dunams and % of the study area per category (overlaps inside one category merged)
+      line     km inside the area per category
+      point    number of features inside the area per category
+    "count" = features whose inside point lies in the area (like built_up), "covered_dunams" / "covered_percent"
+    = all categories together. "map" = a FeatureCollection (lon/lat) for the map: one clipped shape per category
+    for polygons and lines, the points themselves (with names) for points; each has class_index = its row in
+    "classes" (the map colours it by that)."""
+    params = {"area": _gj(study_area), "dim": GEOMETRY_DIM[geometry], "limit": MAP_POINTS_LIMIT,
+              "gjs": [json.dumps(f["geometry"]) for f in features],
+              "cats": [str(f["properties"].get("category") or "—") for f in features],
+              "cats_en": [str(f["properties"].get("category_en") or "") for f in features],
+              "names": [str(f["properties"].get("name") or "") for f in features]}
+    row = one(f"""
+        WITH area AS (SELECT ST_MakeValid({metric('area')}) AS g),
+             f AS (SELECT t.cat, t.cat_en, t.name,
+                          ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(t.gj), 4326), {METRIC_SRID})) AS g
+                   FROM unnest(%(gjs)s::text[], %(cats)s::text[], %(cats_en)s::text[], %(names)s::text[])
+                        AS t(gj, cat, cat_en, name)),
+             inside AS (   -- each feature cut to the study area
+               SELECT f.cat, f.cat_en, f.name, ST_CollectionExtract(ST_Intersection(f.g, area.g), %(dim)s) AS g,
+                      ST_Covers(area.g, ST_PointOnSurface(f.g)) AS counted
+               FROM f, area WHERE ST_Intersects(f.g, area.g))
+        SELECT (SELECT ST_Area(g) FROM area) AS area_m2,
+               (SELECT COALESCE(ST_Area(ST_Union(g)), 0) FROM inside) AS covered_m2,
+               (SELECT count(*) FILTER (WHERE counted) FROM inside) AS n,
+               (SELECT COALESCE(json_agg(c), '[]'::json) FROM (
+                  SELECT cat, max(cat_en) AS cat_en, count(*) FILTER (WHERE counted) AS n,
+                         COALESCE(ST_Area(ST_Union(g)), 0) AS m2, COALESCE(ST_Length(ST_Union(g)), 0) AS m,
+                         CASE WHEN %(dim)s = 1 THEN NULL ELSE ST_AsGeoJSON(ST_ForcePolygonCCW(ST_Transform(
+                              ST_SimplifyPreserveTopology(ST_Union(g), 1), 4326)), 6)::json END AS shape
+                  FROM inside GROUP BY cat) c) AS classes,
+               (SELECT COALESCE(json_agg(p), '[]'::json) FROM (
+                  SELECT cat, name, ST_AsGeoJSON(ST_Transform(g, 4326), 6)::json AS shape
+                  FROM inside WHERE %(dim)s = 1 AND counted LIMIT %(limit)s) p) AS points""", params)
+    area_m2 = row["area_m2"] or 0
+    measure = {"polygon": "m2", "line": "m", "point": "n"}[geometry]
+    classes = sorted(row["classes"], key=lambda c: -c[measure])
+
+    def percent(m2: float):
+        return round(100 * m2 / area_m2, 1) if area_m2 else None
+
+    out = []
+    for c in classes:
+        item = {"category": c["cat"], "category_en": c["cat_en"] or "", "count": c["n"]}
+        if geometry == "polygon":
+            item.update(dunams=round(c["m2"] / DUNAM_M2, 1), percent=percent(c["m2"]))
+        elif geometry == "line":
+            item["km"] = round(c["m"] / 1000, 2)
+        out.append(item)
+    index = {c["cat"]: i for i, c in enumerate(classes)}
+    if geometry == "point":
+        shapes = [{"type": "Feature", "geometry": p["shape"],
+                   "properties": {"category": p["cat"], "name": p["name"], "class_index": index.get(p["cat"], 0)}}
+                  for p in row["points"]]
+    else:
+        shapes = [{"type": "Feature", "geometry": c["shape"],
+                   "properties": {"category": c["cat"], "category_en": c["cat_en"] or "", "class_index": i}}
+                  for i, c in enumerate(classes) if c["shape"]]
+    return {"area_dunams": round(area_m2 / DUNAM_M2, 1), "count": row["n"], "classes": out,
+            "covered_dunams": round(row["covered_m2"] / DUNAM_M2, 1), "covered_percent": percent(row["covered_m2"]),
+            "map": {"type": "FeatureCollection", "features": shapes}}

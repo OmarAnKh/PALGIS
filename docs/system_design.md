@@ -70,7 +70,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | OpenStreetMap | Facilities, roads, buildings, outlines, place names | Bulk load from the Geofabrik extract; on-demand Overpass / Nominatim |
 | PCBS | Population projections 2017–2026, census 2017, enrolment | Downloaded once into CSV files |
 | Ministry of Local Government | Building regulations (PDF) | Downloaded once and indexed |
-| GeoMOLG ArcGIS | Master-plan land use at a point | Optional; switched off (no public URL) |
+| GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; needs an access token (`GEOMOLG_TOKEN`) |
 
 ---
 
@@ -107,7 +107,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | OSM downloads | `geo/osm_extract.py`, `geo/osm_fallback.py`, `scripts/load_osm.py` | Geofabrik extract (bulk), Overpass (on demand) | Student A |
 | PCBS server | `pcbs_server/` | 6 MCP tools over the PCBS CSV files | Student B |
 | Documents server | `docs_server/` | PDF indexing and hybrid search (3 MCP tools) | Student B |
-| ArcGIS server | `arcgis_server/` | 2 MCP tools for GeoMOLG land use (off) | Student A |
+| ArcGIS server | `arcgis_server/` | GeoMOLG client + layer catalogue (`layers.csv`), 2 MCP tools | Student A |
 | Database | `db/` | PostgreSQL 17 + PostGIS 3.6 + pgRouting image and seed data | Student A |
 
 The full list of tools, endpoints and tables is in the [reference](reference.md).
@@ -237,6 +237,7 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | D9 | Answer cache by meaning, exact key only | Similarity search over questions | A wrong reuse is worse than recomputing |
 | D10 | Docker Compose with a seeded database | Manual install | One command on any laptop |
 | D11 | Our own small read-only ArcGIS MCP server | An existing one | No established open-source ArcGIS REST MCP server was found |
+| D13 | Choose the source by question type: OSM for what is mapped, GeoMOLG for official planning layers; `built_up` falls back to GeoMOLG buildings in code | Let the model pick freely between two building sources | The professor's rule (OSM when it can answer, otherwise GeoMOLG); a fixed rule in code is predictable and testable |
 | D12 | Overpass fallback next to `osm-mcp-server` | MCP server only | Its `search_category` drops features mapped as areas and gets HTTP 406 (no User-Agent); see [osm_tools.md](osm_tools.md) |
 
 ---
@@ -246,7 +247,7 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | Check | How | Result |
 |---|---|---|
 | Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 104 tests, all passing |
-| Tool choice | `scripts/run_eval.py`: 45 questions in 10 categories (`tests/test_questions.csv`) | 42/45 (93%) used the expected tool; target ≥ 85% |
+| Tool choice | `scripts/run_eval.py`: 48 questions in 11 categories (`tests/test_questions.csv`) | 42/45 (93%) before the GeoMOLG tools; re-run needed; target ≥ 85% |
 | Numbers | Expected values from separate SQL queries (EPSG:32636); QGIS check planned | Examples: 11 schools within 500 m of the test point; Ramallah health gap 2,868 dunams = 12.8% at 1,000 m |
 | Report text | `check_numbers` removes sentences with numbers not in the inputs | Automatic, on every report |
 
@@ -265,9 +266,9 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | 68 localities without a map point | Not in the locality list | Fill lat/lon in `pcbs_server/data/localities_review.csv` and re-run |
 | Census 2017 | Only Ramallah & Al-Bireh governorate | Add other governorates' tables |
 | East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
-| "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; add GeoMOLG land use and population density later |
+| "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; combine with GeoMOLG zones (`geomolg_in_area`) and population density later |
 | Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
-| GeoMOLG land use | Server built, switched off | Set `GEOMOLG_LANDUSE_URL` when a public service is available |
+| GeoMOLG layers | The ArcGIS services need a token; field names in `layers.csv` come from the public viewer configuration and are not yet checked live; West Bank only | Put the token in `.env`, run `scripts.check_servers`; until then answers say "not available" |
 | Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
 | Temperature 0 | Reduces but does not remove variation in wording | Saved results give identical repeat answers |
 | Sessions in memory | Lost on restart; single server | Fine for a local demo |

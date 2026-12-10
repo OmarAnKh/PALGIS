@@ -2,15 +2,29 @@
 // the fastest route (blue), click to choose a point, drawing tools for an area, a route button and a legend.
 import { useEffect, useRef, useState } from 'react'
 import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
-import type { Polygon } from 'leaflet'
+import { circleMarker, type Polygon } from 'leaflet'
+import type { Feature } from 'geojson'
 import '@geoman-io/leaflet-geoman-free'
 import { pick, subtypeName, TYPE_NAMES, useI18n } from '../i18n'
-import type { FacilityType, Layer, RoutePoints, StudyArea } from '../types'
+import type { FacilityType, Lang, Layer, RoutePoints, StudyArea } from '../types'
 
 // Start view: all of Palestine (the West Bank and the Gaza Strip)
 const PALESTINE: [number, number] = [31.85, 34.95]
 export const TYPE_COLORS: Record<FacilityType, string> = {
   schools: '#1f6fd1', health: '#d62728', pharmacies: '#2ca02c', parks: '#2d6a2d',
+}
+// Classes of an official GeoMOLG layer (zones, Areas A/B/C, ...): one colour per class, in table order
+const CLASS_COLORS = ['#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e', '#e6ab02', '#a6761d', '#1f78b4',
+  '#b15928', '#6a3d9a', '#999999']
+export const classColor = (i: number) => CLASS_COLORS[i % CLASS_COLORS.length]
+
+type OfficialLayer = Extract<Layer, { kind: 'geomolg' }>
+
+/** Tooltip text of one shape of an official layer: its class (and its name, for sites). */
+function officialLabel(lang: Lang, f: Feature): string {
+  const p = f.properties ?? {}
+  const label = pick(lang, p.category, p.category_en)
+  return p.name ? `${p.name} – ${label}` : label
 }
 
 // Geoman (the drawing tools) has no Arabic, so we give it the few texts we use
@@ -58,6 +72,7 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
   const roads = layers.find((l) => l.kind === 'roads')
   const buffer = layers.find((l) => l.kind === 'buffer')
   const growth = layers.find((l) => l.kind === 'population_change')
+  const official = layers.find((l): l is OfficialLayer => l.kind === 'geomolg')
   const point = studyArea?.kind === 'point' ? studyArea.point
     : (layers.find((l) => l.kind === 'point') as { lat: number; lon: number } | undefined)
   const pointLatLon: [number, number] | null = !point ? null
@@ -80,6 +95,15 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
                 {pick(lang, studyArea.name, studyArea.name_en)}{studyArea.approximate ? t('approximateBoundary') : ''}
               </Tooltip>
             </GeoJSON>
+          )}
+          {official?.geojson && (
+            // official GeoMOLG layer: shapes coloured by class (class_index = row of the table)
+            <GeoJSON key={`geomolg-${version}-${lang}`} data={official.geojson}
+                     style={(f) => ({ color: classColor(f?.properties?.class_index ?? 0), weight: 1, fillOpacity: 0.45 })}
+                     pointToLayer={(f, latlng) => circleMarker(latlng, {
+                       radius: 6, color: '#fff', weight: 1, fillOpacity: 0.95,
+                       fillColor: classColor(f.properties?.class_index ?? 0) })}
+                     onEachFeature={(f, shape) => shape.bindTooltip(officialLabel(lang, f), { sticky: true })} />
           )}
           {buffer?.kind === 'buffer' && buffer.geojson && (
             <GeoJSON key={`buffer-${version}`} data={buffer.geojson}
@@ -160,7 +184,7 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
         <RoutePanel on={routeMode} points={routePoints} asking={asking}
                     onToggle={() => setRouteMode((on) => !on)}
                     onAsk={onAskRoute} onClear={() => onRoutePoints({})} />
-        <Legend />
+        <Legend official={official} />
         {busy && <div className="map-busy">{t('updatingArea')}</div>}
       </div>
     </div>
@@ -255,8 +279,9 @@ function DrawingTools({ onPolygon, lang }: { onPolygon: (geometry: object) => vo
   return null
 }
 
-/** The map key: closed by default (it covers part of the map); a button opens and closes it. */
-function Legend() {
+/** The map key: closed by default (it covers part of the map); a button opens and closes it.
+ *  When an official GeoMOLG layer is shown, its classes (up to 8) are listed with their colours. */
+function Legend({ official }: { official?: OfficialLayer }) {
   const { t, lang } = useI18n()
   const [open, setOpen] = useState(false)
   if (!open) {
@@ -287,6 +312,17 @@ function Legend() {
         ))}
       </div>
       <div className="small muted">{t('legendNote')}</div>
+      {official && (
+        <div>
+          <b>{pick(lang, official.name_ar, official.name_en)}</b>
+          {official.classes.slice(0, 8).map((c, i) => (
+            <div key={c.category}>
+              <span className="swatch" style={{ background: classColor(i) }} /> {pick(lang, c.category, c.category_en)}
+            </div>
+          ))}
+          <div className="small muted">{t('legendOfficialNote')}</div>
+        </div>
+      )}
     </div>
   )
 }

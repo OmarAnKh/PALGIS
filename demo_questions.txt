@@ -85,8 +85,20 @@ After any answer: press "📄 تقرير هذه الإجابة" (printable repor
 - أعطني تقريراً عن بيت لحم.                        (outside the pilot area)
 [map] Click a point, then:
 - ما هي المدارس ضمن 50 متراً من هذه النقطة؟         (says "no MAPPED schools", not "none exist")
-- ما هو استعمال الأرض في هذه النقطة حسب المخطط الهيكلي؟   (GeoMOLG not connected -> clear message)
+- ما هو استعمال الأرض في هذه النقطة حسب المخطط الهيكلي؟   (GeoMOLG; without GEOMOLG_TOKEN -> clear message)
 - ما الطريق الأسرع مشياً على الأقدام؟                (walking routes are out of scope)
+
+------------------------------------------------------------
+10) OSM OR GEOMOLG: THE SOURCE FOLLOWS THE QUESTION (needs GEOMOLG_TOKEN in .env)
+------------------------------------------------------------
+- كم مدرسة مسجّلة في البيرة؟                         (OpenStreetMap can answer -> find_facilities)
+- ما نسبة مناطق أ وب وج من مساحة بيت ساحور؟           (OSM has no Areas A/B/C -> geomolg_in_area)
+- كم موقعاً أثرياً في سبسطية؟                         (official sites -> geomolg_in_area)
+- ما استعمالات الأراضي في المخطط الهيكلي للبيرة؟        (zones in dunams and % -> geomolg_in_area)
+[map] Click a point, then:
+- كم طابقاً يُسمح بالبناء هنا وما الارتدادات؟           (the zone's own rules -> geomolg_at_point)
+- كم عدد المباني في هذه المنطقة؟  (in a village with no buildings in OSM: built_up uses GeoMOLG buildings)
+Open «كيف حصلنا على هذه النتيجة؟»: the steps show OpenStreetMap or GeoMOLG and WHY.
 
 ------------------------------------------------------------
 Tips for the demo

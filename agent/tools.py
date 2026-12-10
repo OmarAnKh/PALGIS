@@ -1,8 +1,15 @@
-"""Analysis tools the LLM can call (besides the PCBS and ArcGIS MCP tools).
+"""Analysis tools the LLM can call (besides the PCBS MCP tools).
 
-Each tool gets data from the MCP servers (OSM, PCBS, Docs), does any maths with
+Each tool gets data from the MCP servers (OSM, PCBS, Docs, ArcGIS/GeoMOLG), does any maths with
 geo/helpers.py, saves map/table/chart data in the session for the app, and returns a
 SHORT JSON summary to the model. The model only writes the answer from these numbers.
+
+Which source answers what (the system prompt says the same to the model):
+  OpenStreetMap  mapped facilities, buildings, roads, routes (find_facilities ... fastest_route)
+  GeoMOLG        official Ministry of Local Government layers OSM does not have: master-plan zones and their
+                 building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites
+                 (geomolg_at_point, geomolg_in_area). built_up switches to the GeoMOLG buildings by itself
+                 when OSM has no mapped buildings in the area or is unavailable.
 
 The map/table/chart data in S.view are language-neutral: keys such as "kind", "indicator"
 or "type" and names in both languages. The frontend shows them in Arabic or English.
@@ -21,10 +28,22 @@ from agent import built_data, osm_data, step_cache
 from agent.mcp_hub import MCPHub, ServerUnavailable
 from agent.osm_data import DEFAULT_GAP_M
 from agent.session import Session
+from arcgis_server import geomolg
 from common.text import normalize
 from geo import db, helpers, palestine, routing
 
 FacilityType = Literal["schools", "health", "pharmacies", "parks"]
+# GeoMOLG layer keys (the rows of arcgis_server/layers.csv; a test checks they match)
+GeomolgLayer = Literal["landuse", "abc_areas", "agri_value", "reserves", "land_cover", "archaeology", "buildings"]
+GeomolgPointLayer = Literal["landuse", "abc_areas", "agri_value", "reserves", "land_cover"]
+GEOMOLG_NOTE = ("Official data of the Palestinian Ministry of Local Government from GeoMOLG. Name the source as "
+                "«بيانات وزارة الحكم المحلي (جيومولج)» / \"Ministry of Local Government data (GeoMOLG)\". "
+                "Dunams, % and counts were measured by the system (PostGIS).")
+GEOMOLG_GAZA_NOTE = (" The study area is in the Gaza Strip: these GeoMOLG layers cover the West Bank, so an empty "
+                     "result here means 'no data', not 'none'. Say so.")
+GEOMOLG_DOWN = {"status": "source_unavailable", "source": "GeoMOLG (arcgis MCP server)",
+                "message": "مصدر جيومولج غير متاح حالياً / The GeoMOLG source is unavailable right now"}
+CLASSES_FOR_MODEL = 12  # classes of an official layer listed back to the model
 FETCH_MARGIN_M = 2000   # fetch facilities this far around the study area (edge effects, gaps)
 LIST_LIMIT = 10         # facilities listed back to the model
 def osm_note(source: str) -> str:
@@ -164,6 +183,71 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
         return {"status": "need_study_area",
                 "instruction": "Ask the user to name a locality or click/draw on the map."}
 
+    # ------------------------------------------------------------ GeoMOLG (official MoLG layers)
+    def in_gaza(area: dict) -> bool:
+        try:
+            return palestine.region_of(*area["point"]) == "GZ"
+        except db.DatabaseUnavailable:
+            return False
+
+    async def official_layer(key: str, area: dict) -> dict:
+        """One GeoMOLG layer inside the study area, summarised by class in PostGIS (or the problem).
+        The features are downloaded directly (arcgis_server/geomolg.py), not through the MCP server:
+        a town can have thousands of them, like the Overpass downloads in agent/built_data.py."""
+        if hub.status.get("arcgis") == "disabled":
+            return GEOMOLG_DOWN
+        bbox = osm_data.bbox_of(area["geometry"])
+        started = time.time()
+        res = await asyncio.to_thread(geomolg.features_in_box, key, bbox)
+        log("arcgis", "query features (GeoMOLG)", {"layer": key, "bbox": [round(v, 4) for v in bbox]},
+            {k: res[k] for k in ("status", "count", "truncated", "source", "reason", "error") if k in res}, started)
+        if res["status"] != "ok":
+            return res
+        started = time.time()
+        summary = await asyncio.to_thread(helpers.summarise_layer, area["geometry"], res["features"],
+                                          res["layer"]["geometry"])
+        log("helpers", "summarise_layer", {"layer": key},
+            {"count": summary["count"], "classes": len(summary["classes"]),
+             "covered_percent": summary["covered_percent"]}, started)
+        return {"status": "ok", **res["layer"], **summary, "truncated": res["truncated"], "download": res["source"]}
+
+    def show_official(summary: dict) -> None:
+        """Draw an official layer (coloured by class) on the map."""
+        add_layer("geomolg", layer=summary["layer"], name_ar=summary["name_ar"], name_en=summary["name_en"],
+                  geometry=summary["geometry"], geojson=summary["map"],
+                  classes=[{"category": c["category"], "category_en": c["category_en"]} for c in summary["classes"]])
+
+    def official_buildings(summary: dict) -> dict:
+        """The MoLG buildings layer in built_up's words."""
+        return {"building_count": summary["count"], "footprint_dunams": summary["covered_dunams"],
+                "coverage_percent": summary["covered_percent"], "building_types": summary["classes"][:5]}
+
+    def official_building_rows(summary: dict) -> list:
+        return [{"indicator": "geomolg_building_count", "value": summary["count"]},
+                {"indicator": "geomolg_footprint_dunams", "value": summary["covered_dunams"]},
+                {"indicator": "geomolg_coverage_percent", "value": summary["covered_percent"]}]
+
+    async def buildings_from_geomolg(area: dict, include: str, why: str) -> str:
+        """built_up when OpenStreetMap cannot answer at all: the buildings come from the official GeoMOLG layer
+        (there is no official replacement for the roads here)."""
+        if include == "roads":
+            return dumps(OSM_DOWN)
+        summary = await official_layer("buildings", area)
+        if summary.get("status") != "ok":
+            return dumps({**OSM_DOWN, "geomolg": summary.get("reason") or summary.get("message", "")})
+        add_layer("area")
+        show_official(summary)
+        S.view["table"] = {"kind": "built_up", "area": area_names(area),
+                           "rows": [{"indicator": "area_dunams", "value": summary["area_dunams"]}]
+                           + official_building_rows(summary)}
+        reply = {"status": "ok", "study_area": S.area_name(), "area_dunams": summary["area_dunams"],
+                 "boundary_is_approximate": area["approximate"], **official_buildings(summary),
+                 "building_source": f"GeoMOLG (Ministry of Local Government), because {why}",
+                 "note": GEOMOLG_NOTE + (GEOMOLG_GAZA_NOTE if in_gaza(area) else "")}
+        if include == "both":
+            reply["roads"] = "not available: OpenStreetMap is unavailable and GeoMOLG roads are not used"
+        return dumps(reply)
+
     # ------------------------------------------------------------ tools
     @tool
     async def set_study_area(locality_name: str) -> str:
@@ -278,12 +362,13 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
         """Mapped buildings and roads in the current study area (OpenStreetMap): number of buildings,
         building footprint in dunams and as % of the area, road length in km (total and per road class).
         Draws them on the map. Use for «كم عدد المباني في هذه المنطقة؟», «ما طول الطرق؟», «نسبة البناء».
-        include: both | buildings | roads."""
+        include: both | buildings | roads. OpenStreetMap first; if it has no mapped buildings here (or is
+        unavailable), the buildings come from the official GeoMOLG layer (building_source says which)."""
         if not S.study_area:
             return dumps(need_area())
-        if hub.status.get("osm") == "disabled":
-            return dumps(OSM_DOWN)
         area = S.study_area
+        if hub.status.get("osm") == "disabled":
+            return await buildings_from_geomolg(area, include, "OpenStreetMap is switched off")
         bbox = osm_data.bbox_of(area["geometry"])
         keys, sources = {}, {}
         for kind in built_data.KINDS:
@@ -295,7 +380,7 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
             except ServerUnavailable as e:
                 log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]},
                     {"status": "error", "message": str(e)[:200]}, started)
-                return dumps(OSM_DOWN)
+                return await buildings_from_geomolg(area, include, "OpenStreetMap is unavailable right now")
             log("osm", f"overpass {kind}", {"bbox": [round(v, 4) for v in bbox]}, {"source": sources[kind]}, started)
         started = time.time()
         stats, saved = await asyncio.to_thread(step_cache.run, helpers.built_up, area["geometry"],
@@ -303,6 +388,10 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                                                data_keys=[keys.get("buildings"), keys.get("roads")])
         log("helpers", step_cache.step_name("built_up", saved), {"include": include},
             {k: stats[k] for k in ("building_count", "footprint_dunams", "coverage_percent", "road_km")}, started)
+        official = None
+        if "buildings" in keys and stats["building_count"] == 0:
+            # OpenStreetMap has no mapped buildings here: the official MoLG buildings layer may have them
+            official = await official_layer("buildings", area)
         add_layer("area")
         if "buildings" in keys:
             add_layer("buildings", geojson=stats["buildings_map"])
@@ -317,16 +406,27 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
             rows += [{"indicator": "road_km", "value": stats["road_km"]}]
             rows += [{"indicator": "road_class", "road_class": c, "value": km}
                      for c, km in stats["road_km_by_class"].items()]
-        S.view["table"] = {"kind": "built_up", "area": area_names(area), "rows": rows}
         reply = {"status": "ok", "study_area": S.area_name(), "area_dunams": stats["area_dunams"],
                  "boundary_is_approximate": area["approximate"],
                  "note": note(" ".join(sources.values())).replace("Mapped facilities", "Mapped buildings/roads")}
         if "buildings" in keys:
             reply.update({k: stats[k] for k in ("building_count", "footprint_dunams", "coverage_percent")})
+            reply["building_source"] = "OpenStreetMap"
             if stats["buildings_on_map"] < stats["building_count"]:
                 reply["map_note"] = f"Only {stats['buildings_on_map']} buildings are drawn on the map (all are counted)."
         if "roads" in keys:
             reply.update({"road_km": stats["road_km"], "road_km_by_class": stats["road_km_by_class"]})
+        if official and official.get("status") == "ok" and official["count"]:
+            show_official(official)
+            rows += official_building_rows(official)
+            reply.update(official_buildings(official))
+            reply["building_source"] = ("GeoMOLG (Ministry of Local Government), because OpenStreetMap has no mapped "
+                                        "buildings here")
+            reply["note"] += " " + GEOMOLG_NOTE
+        elif official:
+            reply["geomolg_buildings"] = (official.get("reason") or official.get("message")
+                                          or "the GeoMOLG buildings layer has none here either")
+        S.view["table"] = {"kind": "built_up", "area": area_names(area), "rows": rows}
         return dumps(reply)
 
     @tool
@@ -723,9 +823,70 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                   "text": " ".join(p["text"].split()[:180])} for p in res["passages"]]
         return dumps({"status": "ok", "passages": short})
 
+    @tool
+    async def geomolg_at_point(layers: list[GeomolgPointLayer] | None = None) -> str:
+        """OFFICIAL data of the Ministry of Local Government (GeoMOLG) at the clicked point; OpenStreetMap has
+        none of it: master-plan zone (landuse) WITH that zone's building rules (floors, height, building ratios,
+        setbacks, minimum plot), Area A/B/C (abc_areas), agricultural land value (agri_value), nature reserve
+        (reserves), land cover (land_cover). layers: some of these keys (empty = all).
+        Example: «ما تصنيف الأرض في هذه النقطة وكم طابقاً يُسمح بالبناء؟»"""
+        if not S.study_area:
+            return dumps({"status": "need_point", "instruction": "Ask the user to click the place on the map."})
+        lat, lon = S.study_area["point"]
+        args = {"lat": lat, "lon": lon}
+        if layers:
+            args["layers"] = list(layers)
+        res = await logged_call("arcgis", "geomolg_at_point", args)
+        if res.get("status") != "ok":
+            return dumps(res)
+        add_layer("point", lat=lat, lon=lon)
+        S.view["table"] = {"kind": "geomolg_point", "lat": lat, "lon": lon, "rows": [
+            {"layer": item["layer"], "name_ar": item["name_ar"], "name_en": item["name_en"], "field": field,
+             "value": value}
+            for item in res["layers"] for feature in item.get("features", [])[:1] for field, value in feature.items()]}
+        where = "the clicked point" if S.study_area["kind"] == "point" else \
+            f"the centre point of {S.area_name()} (no point was clicked: say so)"
+        return dumps({"status": "ok", "point": where, "layers": res["layers"],
+                      "instruction": "A layer with found=false has nothing at this point (e.g. no APPROVED master "
+                                     "plan in GeoMOLG covers it): say that, do not guess a zone or rule.",
+                      "note": GEOMOLG_NOTE + (GEOMOLG_GAZA_NOTE if in_gaza(S.study_area) else "")})
+
+    @tool
+    async def geomolg_in_area(layer: GeomolgLayer) -> str:
+        """Break the study area down by an OFFICIAL GeoMOLG layer of the Ministry of Local Government (OpenStreetMap
+        does not have these): landuse = master-plan zones, abc_areas = Areas A/B/C, agri_value = agricultural land
+        value, reserves = nature reserves, land_cover, archaeology = archaeological sites (count and names),
+        buildings = MoLG buildings. Gives dunams and % of the area per class (counts for sites) and draws them.
+        Example: «ما نسبة المناطق المصنفة ج في بيت ساحور؟» -> layer="abc_areas"."""
+        if not S.study_area:
+            return dumps(need_area())
+        area = S.study_area
+        summary = await official_layer(layer, area)
+        if summary.get("status") != "ok":
+            return dumps(summary)
+        add_layer("area")
+        show_official(summary)
+        S.view["table"] = {"kind": "geomolg", "layer": layer, "geometry": summary["geometry"],
+                           "layer_name": {"name_ar": summary["name_ar"], "name_en": summary["name_en"]},
+                           "area": area_names(area), "rows": summary["classes"]}
+        reply = {"status": "ok", "study_area": S.area_name(), "layer": summary["name_en"],
+                 "layer_ar": summary["name_ar"], "area_dunams": summary["area_dunams"],
+                 "boundary_is_approximate": area["approximate"], "features_inside": summary["count"],
+                 "classes": summary["classes"][:CLASSES_FOR_MODEL],
+                 "note": GEOMOLG_NOTE + (GEOMOLG_GAZA_NOTE if in_gaza(area) else "")}
+        if summary["geometry"] == "polygon":
+            reply["layer_covers_percent_of_area"] = summary["covered_percent"]
+        if summary["truncated"]:
+            reply["warning"] = (f"Only the first {summary['count']} features were downloaded: say the figures "
+                                "may be incomplete.")
+        if not summary["classes"]:
+            reply["message"] = (f"The GeoMOLG layer has nothing in this area (it covers: {summary['coverage']}). "
+                                "Say that no data were found, not that there is nothing.")
+        return dumps(reply)
+
     return [set_study_area, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
             fastest_route, facility_rates,
-            locality_report, search_documents]
+            locality_report, search_documents, geomolg_at_point, geomolg_in_area]
 
 
 TYPE_NAMES = {"ar": osm_data.NAMES_AR, "en": osm_data.NAMES_EN}

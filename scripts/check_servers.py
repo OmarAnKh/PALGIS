@@ -8,6 +8,9 @@
 3. Checks the Groq key, that GROQ_MODEL and GROQ_FALLBACK_MODEL are active, and that each
    one can make a tool call. If the default model is not available it lists the active
    models so the team can choose (we never guess).
+4. GeoMOLG (only if GEOMOLG_TOKEN is set in .env): asks every layer of arcgis_server/layers.csv for
+   the features around central Ramallah and prints the classes it finds, so a wrong field name
+   in layers.csv shows up as "(no value)". Without a token it only says GeoMOLG is off.
 """
 import json
 import os
@@ -16,6 +19,7 @@ import sys
 from dotenv import load_dotenv
 
 from agent.mcp_hub import MCPHub
+from arcgis_server import geomolg
 from geo import db, helpers
 
 load_dotenv()
@@ -56,8 +60,7 @@ def check_mcp() -> bool:
         print(f"  {'OK ' if tool in osm else 'MISSING'} {tool}: {why}")
         all_ok &= tool in osm
     print("  NOTE: search_category returns points only (OSM areas are dropped), and overpass-api.de refuses"
-          " its requests (406, no User-Agent).
-        geo/osm_fallback.py adds areas, and points when"
+          " its requests (406, no User-Agent). geo/osm_fallback.py adds areas, and points when"
           " search_category fails (servers: OVERPASS_URLS).")
     try:
         print("\nTest call pcbs.find_locality('رام الله'):",
@@ -114,11 +117,36 @@ def check_groq() -> bool:
     return ok
 
 
+RAMALLAH_BOX = (31.895, 35.195, 31.915, 35.215)   # about 2 km around Al-Manara (min_lat, min_lon, max_lat, max_lon)
+
+
+def check_geomolg() -> bool:
+    print("\n" + "=" * 70, "\nGEOMOLG (official Ministry of Local Government layers)\n" + "=" * 70)
+    if not geomolg.token():
+        print("GEOMOLG_TOKEN is empty: the GeoMOLG layers are off (the app says they are not available).")
+        return True   # optional source: not a failure
+    ok = True
+    for key, row in geomolg.LAYERS.items():
+        res = geomolg.features_in_box(key, RAMALLAH_BOX)
+        if res["status"] != "ok":
+            print(f"✗ {key} ({row['service']}/{row['layer_id']}): {res.get('reason')} {res.get('error', '')}")
+            ok = False
+            continue
+        classes = sorted({str(f["properties"].get("category") or "(no value)") for f in res["features"]})
+        print(f"✓ {key}: {res['count']} features near Ramallah; classes: {', '.join(classes[:6]) or '-'}")
+    at = geomolg.at_point(31.9038, 35.2034)
+    if at["status"] == "ok":
+        for layer in at["layers"]:
+            print(f"  at Al-Manara, {layer['layer']}: {layer.get('features') or layer.get('message') or 'nothing'}")
+    return ok
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     db_ok = check_db()
     mcp_ok = check_mcp()
     groq_ok = check_groq()
-    all_ok = db_ok and mcp_ok and groq_ok
+    geomolg_ok = check_geomolg()
+    all_ok = db_ok and mcp_ok and groq_ok and geomolg_ok
     print("\nRESULT:", "all checks passed" if all_ok else "some checks failed (see above)")
     sys.exit(0 if all_ok else 1)

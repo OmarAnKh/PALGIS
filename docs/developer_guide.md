@@ -6,9 +6,9 @@ How the parts fit together: [system_design.md](system_design.md). Exact names an
 ## 1. Repository layout
 
 ```
-agent/          the agent, our 10 analysis tools, saved results, tool log + reasons, MCP hub   (Student A)
+agent/          the agent, our 12 analysis tools, saved results, tool log + reasons, MCP hub   (Student A)
 geo/            PostGIS helpers, routing, Palestine outline, OSM downloads, database tables     (Student A)
-arcgis_server/  MCP server: GeoMOLG land use (off)                                             (Student A)
+arcgis_server/  GeoMOLG client + layer catalogue (layers.csv) + small MCP server               (Student A)
 pcbs_server/    MCP server: PCBS statistics + the CSV files                                     (Student B)
 docs_server/    MCP server: PDF indexing and hybrid search + the PDFs                           (Student B)
 backend/        FastAPI app, sessions, reports                                                 (Student C)
@@ -71,9 +71,9 @@ Commit with your own name. Never commit `.env`, `cache/` or `frontend/dist/`.
 - **Unit tests** (104): `pytest` from the project root. They are offline: a fake LLM, fake OSM data and
   `EMBED_MODEL=fake`. Tests that need geometry take the `postgis` fixture (`conftest.py`) and are skipped if the
   database is not running. `conftest.py` sets `SAVED_RESULTS=0`; cache tests switch it on themselves.
-- **Evaluation**: `scripts/run_eval.py` asks the 45 questions in `tests/test_questions.csv` with the real model
+- **Evaluation**: `scripts/run_eval.py` asks the 48 questions in `tests/test_questions.csv` with the real model
   and writes `tests/results.csv` (tools called, answer, time, whether the expected tool was used).
-  Target: expected tool used in ≥ 85% (39/45); current 42/45. It empties the answer cache first so every question is
+  Target: expected tool used in ≥ 85% (41/48); 42/45 before the GeoMOLG tools (G1–G3 added, Q23 changed): re-run. It empties the answer cache first so every question is
   really worked out (except the `cache` category, which tests saved answers). One run uses a large part of the Groq
   free daily quota: run it once, not in parallel with other work.
 - **Numbers**: fill `qgis_expected` in `tests/test_questions.csv` from QGIS (same area, measured in EPSG:32636) and

@@ -109,6 +109,33 @@ function describeTable(table: Table, t: Translate, lang: Lang): TableData {
       rows: table.rows,
     }
   }
+  if (table.kind === 'geomolg') {
+    // an official GeoMOLG layer in the study area: one row per class (zone, Area A/B/C, ...)
+    type Row = (Table & { kind: 'geomolg' })['rows'][number]
+    const measures = table.geometry === 'polygon'
+      ? [col<Row>('colDunams', (r) => r.dunams), col<Row>('colPercent', (r) => r.percent),
+         col<Row>('colFeatures', (r) => r.count)]
+      : table.geometry === 'line' ? [col<Row>('colKm', (r) => r.km)] : [col<Row>('colFeatures', (r) => r.count)]
+    return {
+      title: t('officialTitle', { layer: pick(lang, table.layer_name.name_ar, table.layer_name.name_en),
+                                  area: pick(lang, table.area.name_ar, table.area.name_en) }),
+      columns: [col<Row>('colClass', (r) => pick(lang, r.category, r.category_en)), ...measures],
+      rows: table.rows,
+    }
+  }
+  if (table.kind === 'geomolg_point') {
+    // official GeoMOLG values at a point (field names as GeoMOLG gives them)
+    type Row = (Table & { kind: 'geomolg_point' })['rows'][number]
+    return {
+      title: t('officialPointTitle', { lat: table.lat.toFixed(5), lon: table.lon.toFixed(5) }),
+      columns: [
+        col<Row>('colLayer', (r) => pick(lang, r.name_ar, r.name_en)),
+        col<Row>('colField', (r) => r.field),
+        col<Row>('colValue', (r) => r.value),
+      ],
+      rows: table.rows,
+    }
+  }
   if (table.kind === 'rates') {
     type R = Table & { kind: 'rates' }
     type Row = R['rows'][number]

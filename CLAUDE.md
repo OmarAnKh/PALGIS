@@ -20,8 +20,10 @@ Source of truth for scope: `docs/` + the build prompt and `ERD-01 PalGIS Assista
    OSM buildings and roads were added on 2026-12-04 for counts, areas and lengths.
    Fastest DRIVING route was added on 2026-12-05 with pgRouting (`geo/routing.py`): estimated time from speeds per road
        class, no traffic, one-way streets not considered — always say so. Since 2026-12-08 it also says routes ignore
-   checkpoints and closures, Gaza ↔ West Bank routes are refused (networks not connected), and OSM in Gaza may be out of date.)
-8. **No secrets in code.** `GROQ_API_KEY` lives only in `.env` (git-ignored).
+   checkpoints and closures, Gaza ↔ West Bank routes are refused (networks not connected), and OSM in Gaza may be out of date.
+   Official GeoMOLG layers (Ministry of Local Government) were added on 2026-12-10: only the rows of
+   `arcgis_server/layers.csv`. GeoMOLG also has parcels, checkpoints, settlements… — out of scope, do not add them.)
+8. **No secrets in code.** `GROQ_API_KEY` and `GEOMOLG_TOKEN` live only in `.env` (git-ignored).
 9. Don't hard-code tool names of external MCP servers without checking them (`scripts/check_servers.py`).
 10. The app must keep running if OSM, ArcGIS or Groq fails — return a clear message (in the user's language), never crash.
 11. **Two languages everywhere.** Every UI text goes in BOTH `frontend/src/i18n/ar.ts` and `en.ts` (TypeScript checks they match); every fixed
@@ -37,15 +39,15 @@ frontend/ (React + TypeScript + Vite + Tailwind v4 + shadcn/ui; Leaflet map + Ge
        ├─ agent/mcp_hub.py   starts the 4 MCP servers once (stdio), keeps sessions open on a background loop
        ├─ agent/tools.py     analysis tools the LLM calls: set_study_area, find_facilities,
        │                     nearest_facilities, coverage_gap, built_up, buildings_near_road, fastest_route,
-       │                     facility_rates, locality_report, search_documents
+       │                     facility_rates, locality_report, search_documents, geomolg_at_point, geomolg_in_area
        ├─ agent/osm_data.py  facilities from OSM MCP `search_category` + geo/osm_fallback.py (areas), cached
        ├─ agent/built_data.py buildings + roads from Overpass (geo/osm_fallback.py), cached in PostGIS
-       └─ PCBS + ArcGIS MCP tools bound directly (wrapped for logging)
+       └─ PCBS MCP tools bound directly (wrapped for logging)
 MCP servers (mcp_servers.json):
   osm    existing PyPI osm-mcp-server 0.1.1 (do not rewrite) — see docs/osm_tools.md
   pcbs   pcbs_server/server.py  (6 tools, CSVs in pcbs_server/data/)
   docs   docs_server/server.py  (RAG: ChromaDB vectors + BM25, RRF fusion; 3 tools)
-  arcgis arcgis_server/server.py (small custom, GeoMOLG land use; off while GEOMOLG_LANDUSE_URL is empty)
+  arcgis arcgis_server/server.py (small custom; official GeoMOLG layers via arcgis_server/geomolg.py; needs GEOMOLG_TOKEN)
 geo/helpers.py  geometry as SQL in PostgreSQL + PostGIS (geo/db.py: connection + tables); GeoJSON dicts in/out
 geo/routing.py  fastest route: roads cut into pieces (road_edges/road_nodes, built once per download), pgr_dijkstra
 db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compose, host port 5433); tables boundaries,
@@ -55,6 +57,12 @@ db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compo
 - Per-user state: `agent/session.py` (`Session`: study area, last distances, route points A/B set with the map's route
   button (`POST /api/route/points`), view = map layers/table/chart/citations, report, tool log).
 - Raw OSM results are NOT given to the LLM (too many tokens); tools return short JSON summaries.
+- Which source answers what (also in the system prompt, `DATA SOURCES`): OpenStreetMap for what is mapped
+  (facilities, buildings, roads, routes); GeoMOLG for what OSM does not have (master-plan zone + that zone's building
+  rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites): `geomolg_at_point` /
+  `geomolg_in_area` (features downloaded directly by `arcgis_server/geomolg.py`, measured per class by
+  `geo/helpers.summarise_layer`); PCBS for statistics; documents for the text of rules. `built_up` switches to the
+  GeoMOLG buildings by itself when OSM has no mapped buildings in the area or is unavailable (`building_source`).
 - Docs search wrapper (`search_documents` in agent/tools.py) truncates passages for the LLM and stores full ones for the UI citations box.
 - Every tool call is logged (`agent/tool_log.py`) and shown under «كيف حصلنا على هذه النتيجة؟», with WHY: every tool
   given to the model has an optional `reason` argument (`agent.with_reason`, carried in a ContextVar so parallel calls
@@ -91,7 +99,7 @@ docker compose run --rm app python -m scripts.check_servers  # PostGIS check, MC
 docker compose run --rm app python -m scripts.download_documents  # download MoLG PDFs + build the index
 docker compose run --rm app python -m geo.db [--clear-cache] # database status / clear cached OSM data
 docker compose run --rm app python -m agent.cli "سؤال"        # CLI
-docker compose run --rm app python -m scripts.run_eval       # 45 test questions -> tests/results.csv
+docker compose run --rm app python -m scripts.run_eval       # 48 test questions -> tests/results.csv
 docker compose run --rm app python -m docs_server.build_index
 docker compose run --rm app python -m scripts.calibrate_docs # pick DOCS_MIN_SIMILARITY
 docker compose run --rm app python -m pcbs_server.prepare_data
@@ -134,6 +142,12 @@ Tests that need geometry take the `postgis` fixture (conftest.py); they are skip
   406 (no User-Agent), so points usually come from geo/osm_fallback.py (several servers, OVERPASS_URLS; an answer
   with an error "remark" = cut short = treated as failed).
   Reset with `python -m geo.db --clear-cache`. Open them in QGIS (localhost:5433, palgis/palgis).
+- GeoMOLG (https://geomolg.ps, Ministry of Local Government): ArcGIS Server 10.71 at
+  `orthophotos.geomolg.ps/adaptor/rest/services` (GEOMOLG_URL); every service answers only with a token (GEOMOLG_TOKEN).
+  Layers, field names and what each answers: `arcgis_server/layers.csv` (field names taken from the public GeoMOLG
+  viewer configuration, not yet checked against the live service: `python -m scripts.check_servers` does that once a
+  token is set). Without a token every GeoMOLG step says "not available" and is never saved in the answer cache.
+  Layers are in EPSG:28191; we ask for lon/lat (outSR=4326) and measure in EPSG:32636 like everything else.
 - Embeddings: local `intfloat/multilingual-e5-base` (needs `passage: ` / `query: ` prefixes; handled in docs_server/embedder.py).
 
 ## Defaults
@@ -144,7 +158,7 @@ Health gap 1,000 m · schools 500 m · population = 2026 (latest year of the PCB
   «Reply language»); code, comments, docstrings and the system prompt in English.
 - MCP tool docstrings: English + one Arabic example (the LLM reads them to choose tools). Keep them short.
 - PCBS tools return `{"status": "ok", "value", "unit", "year", "data_type", "geography", "source_title", "source_url"}` or `{"status": "not_available", "reason", "suggestion"}`.
-- After changing code, run `pytest`. After changing prompts or tools, run `scripts.run_eval` (target: correct tool ≥ 85%, 39/45). Fill `qgis_expected` in
+- After changing code, run `pytest`. After changing prompts or tools, run `scripts.run_eval` (target: correct tool ≥ 85%, 41/48). Fill `qgis_expected` in
   tests/test_questions.csv from QGIS (same area, measured in EPSG:32636) and compare it with the answers in results.csv.
 
 ## Ownership (ERD)

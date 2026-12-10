@@ -4,11 +4,12 @@ import pandas as pd
 from pcbs_server import server as s
 
 
-def test_list_layers_has_twelve_layers():
+def test_list_layers_has_eighteen_layers():
     out = s.list_layers()
     assert out["status"] == "ok"
-    assert len(out["layers"]) == 12
+    assert len(out["layers"]) == 18          # 11 own/OSM/PCBS layers + 7 official GeoMOLG layers
     assert all(layer["fields"] and layer["query_capability"] for layer in out["layers"])
+    assert sum(layer["server"] == "ArcGIS (GeoMOLG)" for layer in out["layers"]) == 7
 
 
 def test_find_locality_spellings():

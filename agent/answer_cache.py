@@ -35,7 +35,8 @@ from agent.prompts import SYSTEM_PROMPT
 from common.text import normalize
 from geo import db
 
-CACHE_VERSION = "3"   # 2: map selection in the key unless it is the named place; 3: "asks" in the key
+CACHE_VERSION = "4"   # 2: map selection in the key unless it is the named place; 3: "asks" in the key;
+#                       4: GeoMOLG layers (landuse questions keyed by their text)
 MAX_AGE_DAYS = 7
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = ("facilities", "nearest", "coverage_gap", "site_selection", "rates", "population", "population_change",
@@ -51,7 +52,7 @@ NO_AREA_TASKS = {"documents", "data_list"}
 LAST_DISTANCE_TASKS = {"coverage_gap", "report"}
 # a step whose result starts with one of these makes the answer NOT worth saving
 NOT_SAVED = ("source_unavailable", "ambiguous", "need_", "place_not_found", "no_route", "network_preparing",
-             "error")
+             "error", "not_available")   # not_available: e.g. no GeoMOLG access yet (must not stick for 7 days)
 
 MEANING_PROMPT = """You turn a question to a GIS assistant about Palestinian localities into a fixed JSON form,
 used only to recognise questions that mean the same thing. Do not answer the question.
@@ -69,7 +70,9 @@ Return ONLY this JSON object:
  "route_to": "facility type or place name the route goes to, else empty"}
 Task "site_selection" (asks "where_to_build") = the best place to build or open a NEW facility; "facilities" =
 the existing mapped facilities (asks "list" to show them, "count" for how many). "documents" = building rules and
-regulations (setbacks, building ratios, floors, licences, permitted uses, parking); "data_list" = which data or
+regulations (setbacks, building ratios, floors, licences, permitted uses, parking); "landuse" = official Ministry
+of Local Government (GeoMOLG) land data: the master-plan zone of a place or the building rules of that zone, Areas
+A/B/C, agricultural land value, nature reserves, land cover, archaeological sites; "data_list" = which data or
 layers are available. Two questions that need DIFFERENT answers must differ in task or asks. Use "other" for
 chit-chat, unclear questions, or none of the tasks.""" % (json.dumps(list(TASKS)), json.dumps(list(ASKS)))
 
@@ -146,7 +149,8 @@ def key_for(meaning: dict, S, question: str = "") -> str | None:
         "places": sorted(set(places)),
         "facility_types": sorted(set(meaning.get("facility_types") or [])),
         "numbers": {k: _number(v) for k, v in sorted((meaning.get("numbers") or {}).items()) if v not in (None, "")},
-        "topic": " ".join(re.findall(r"\w+", normalize(question))) if task == "documents" else "",
+        # rules and GeoMOLG questions: «سكن أ» vs «سكن ب», or Area C vs land cover, must never share a key
+        "topic": " ".join(re.findall(r"\w+", normalize(question))) if task in ("documents", "landuse") else "",
         "route_to": normalize(meaning.get("route_to") or ""),
         "language": S.language,
     }

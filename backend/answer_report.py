@@ -48,7 +48,10 @@ LABELS = {
             "road_km": "مجموع أطوال الطرق المسجّلة (كم)", "road_class": "طرق – {c} (كم)",
             "road_selected_km": "طول الجزء المستخدم من الطريق (كم)", "buffer_m": "المسافة حول الطريق (م)",
             "get_population": "عدد السكان", "population_change": "التغير السكاني",
-            "get_census_indicator": "مؤشر تعداد 2017", "get_enrolment": "طلبة المرحلة الأساسية"},
+            "get_census_indicator": "مؤشر تعداد 2017", "get_enrolment": "طلبة المرحلة الأساسية",
+            "geomolg_building_count": "عدد المباني (وزارة الحكم المحلي – جيومولج)",
+            "geomolg_footprint_dunams": "مساحة مسقط المباني – جيومولج (دونم)",
+            "geomolg_coverage_percent": "نسبة مسقط المباني من المساحة – جيومولج (%)"},
         "roads": {"motorway": "طريق سريع", "trunk": "طريق رئيسي عابر", "primary": "رئيسي", "secondary": "ثانوي",
                   "tertiary": "فرعي", "unclassified": "غير مصنّف", "residential": "سكني",
                   "living_street": "شارع سكني مشترك", "service": "خدمة"},
@@ -56,6 +59,10 @@ LABELS = {
         "distances": "المسافات والمساحات خطّية محسوبة في PostGIS بنظام UTM 36N. 1 دونم = 1000 م².",
         "route_distances": "طول الطريق مقيس على الطرق المسجّلة (وليس خطاً مستقيماً) في PostGIS بنظام UTM 36N.",
         "guidance": "النتائج لدعم النقاش والمراجعة وليست قرارات تخطيطية.",
+        "geomolg": "بيانات رسمية من وزارة الحكم المحلي – جيومولج (geomolg.ps)؛ المساحات والنسب محسوبة في PostGIS.",
+        "geomolg_title": "{layer} – {area}", "geomolg_point_title": "بيانات وزارة الحكم المحلي عند النقطة",
+        "col_class": "التصنيف", "col_dunams": "المساحة (دونم)", "col_percent": "النسبة (%)", "col_layer": "الطبقة",
+        "col_field": "الحقل",
         "legend_area": "منطقة الدراسة", "legend_gap": "فجوة التغطية", "legend_served": "ضمن مسافة الخدمة",
         "legend_buildings": "المباني", "legend_roads": "الطرق", "legend_buffer": "المسافة حول الطريق",
         "legend_point": "النقطة المختارة", "growth": "التغير السكاني %",
@@ -104,7 +111,10 @@ LABELS = {
             "road_km": "Mapped roads, total (km)", "road_class": "Roads – {c} (km)",
             "road_selected_km": "Length of the selected road used (km)", "buffer_m": "Distance around the road (m)",
             "get_population": "Population", "population_change": "Population change",
-            "get_census_indicator": "Census 2017 indicator", "get_enrolment": "Basic-stage students"},
+            "get_census_indicator": "Census 2017 indicator", "get_enrolment": "Basic-stage students",
+            "geomolg_building_count": "Buildings (Ministry of Local Government, GeoMOLG)",
+            "geomolg_footprint_dunams": "Building footprint, GeoMOLG (dunams)",
+            "geomolg_coverage_percent": "Footprint as % of the area, GeoMOLG"},
         "roads": {"motorway": "motorway", "trunk": "trunk road", "primary": "primary", "secondary": "secondary",
                   "tertiary": "tertiary", "unclassified": "unclassified", "residential": "residential",
                   "living_street": "living street", "service": "service"},
@@ -112,6 +122,11 @@ LABELS = {
         "distances": "Distances and areas are straight-line, measured in PostGIS in UTM 36N. 1 dunam = 1,000 m².",
         "route_distances": "The route length is measured along the mapped roads (not a straight line) in PostGIS, UTM 36N.",
         "guidance": "These results support discussion and review; they are not planning decisions.",
+        "geomolg": "Official data of the Ministry of Local Government – GeoMOLG (geomolg.ps); areas and % measured "
+                   "in PostGIS.",
+        "geomolg_title": "{layer} – {area}", "geomolg_point_title": "Ministry of Local Government data at the point",
+        "col_class": "Class", "col_dunams": "Area (dunams)", "col_percent": "%", "col_layer": "Layer",
+        "col_field": "Field",
         "legend_area": "Study area", "legend_gap": "Coverage gap", "legend_served": "Within the service distance",
         "legend_buildings": "Buildings", "legend_roads": "Roads", "legend_buffer": "Distance around the road",
         "legend_point": "Chosen point", "growth": "Population change %",
@@ -142,6 +157,9 @@ LOCALITIES_CSV = Path(__file__).resolve().parent.parent / "pcbs_server" / "data"
 TYPE_NAMES = {"ar": locality_report.LABELS["ar"]["types"], "en": locality_report.LABELS["en"]["types"]}
 DATA_TYPES = {lang: locality_report.LABELS[lang]["data_types"] for lang in ("ar", "en")}
 MAX_ROWS = 25
+# classes of an official GeoMOLG layer (same colours and order as the app's map)
+CLASS_COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#1f78b4",
+                "#b15928", "#6a3d9a", "#999999"]
 
 
 # ------------------------------------------------------------------ small helpers
@@ -301,6 +319,22 @@ def map_image(snap: dict, lang: str) -> str:
                 label = _pick(lang, f["name"], f["name_en"]) + "\n" + f"{f['percent']:+.2f} %"
                 ax.annotate(label, (f["lon"], f["lat"]),
                             fontsize=7, ha="center", va="bottom", xytext=(0, 10), textcoords="offset points")
+        elif kind == "geomolg":
+            # official GeoMOLG layer: one colour per class (class_index = row of the table)
+            for f in (layer.get("geojson") or {}).get("features", []):
+                color = CLASS_COLORS[f["properties"].get("class_index", 0) % len(CLASS_COLORS)]
+                if f["geometry"]["type"] in ("Point", "MultiPoint"):
+                    points = [f["geometry"]["coordinates"]] if f["geometry"]["type"] == "Point" \
+                        else f["geometry"]["coordinates"]
+                    ax.scatter([p[0] for p in points], [p[1] for p in points], s=16, color=color,
+                               edgecolors="white", linewidths=0.5, zorder=4)
+                else:
+                    _plot_geom(ax, f["geometry"], color=color, alpha=0.45, lw=0)
+                    for line in _lines(f["geometry"]):
+                        ax.plot([p[0] for p in line], [p[1] for p in line], color=color, lw=1.5)
+            for i, c in enumerate(layer.get("classes", [])[:6]):     # legend: the biggest classes
+                ax.fill([], [], color=CLASS_COLORS[i % len(CLASS_COLORS)], alpha=0.6,
+                        label=_pick(lang, c["category"], c["category_en"]))
         elif kind == "route":
             for g in _geometries(layer.get("geojson")):
                 for line in _lines(g):
@@ -327,7 +361,9 @@ def map_image(snap: dict, lang: str) -> str:
     ax.set_xticks([]), ax.set_yticks([])
     # the key goes under the map, so it never hides part of the result
     ax.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, frameon=False)
-    ax.text(0.99, 0.01, "Data © OpenStreetMap contributors", transform=ax.transAxes, fontsize=6,
+    credit = "Data © OpenStreetMap contributors" + (" · GeoMOLG" if any(x["kind"] == "geomolg" for x in layers)
+                                                     else "")
+    ax.text(0.99, 0.01, credit, transform=ax.transAxes, fontsize=6,
             ha="right", va="bottom", color="#444")
     return _png(fig)
 
@@ -391,6 +427,21 @@ def results_table(snap: dict, lang: str) -> str:
         return f"<h3>{e(L['rates_title'])}</h3>" + _table(
             [L["col_locality"], L["col_type"], L["col_count"], L["col_population"], L["col_year"],
              L["col_per_1000"]], rows, L)
+    if kind == "geomolg":
+        polygons = table["geometry"] == "polygon"
+        rows = [[_pick(lang, r["category"], r["category_en"])]
+                + ([r.get("dunams"), r.get("percent"), r["count"]] if polygons else [r["count"]])
+                for r in table["rows"]]
+        title = L["geomolg_title"].format(layer=_pick(lang, table["layer_name"]["name_ar"],
+                                                      table["layer_name"]["name_en"]),
+                                          area=_pick(lang, table["area"]["name_ar"], table["area"]["name_en"]))
+        headers = [L["col_class"]] + ([L["col_dunams"], L["col_percent"], L["col_count"]] if polygons
+                                      else [L["col_count"]])
+        return f"<h3>{e(title)}</h3>" + _table(headers, rows, L)
+    if kind == "geomolg_point":
+        rows = [[_pick(lang, r["name_ar"], r["name_en"]), r["field"], r["value"]] for r in table["rows"]]
+        return f"<h3>{e(L['geomolg_point_title'])}</h3>" + _table(
+            [L["col_layer"], L["col_field"], L["col_value"]], rows, L)
     return ""
 
 
@@ -517,6 +568,8 @@ def render_html(snap: dict, lang: str = "ar", ai: dict | None = None) -> str:
         sources.insert(0, L["route_limits"])
     if used_osm:
         sources.insert(0, L["osm"])
+    if any(s["server"] == "arcgis" for s in snap.get("tool_log", [])):
+        sources.insert(0, L["geomolg"])
     if written:
         sources = written["data_notes"] + sources       # the notes that matter for THIS result first
     pcbs_sources = sorted({(s["source"], s["url"]) for s in snap["view"].get("stats") or [] if s.get("source")})

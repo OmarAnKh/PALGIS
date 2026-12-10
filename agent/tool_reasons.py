@@ -98,13 +98,27 @@ REASONS = {
     "get_passage": {
         "step_ar": "قراءة فقرة من وثيقة", "step_en": "Read a document passage",
         "ar": "لعرض النص الكامل للفقرة المذكورة.", "en": "To show the full text of the cited passage."},
-    "landuse_at_point": {
-        "step_ar": "استعمال الأرض عند النقطة", "step_en": "Land use at the point",
-        "ar": "لمعرفة تصنيف الأرض في المخطط الهيكلي عند هذه النقطة.",
-        "en": "To get the master-plan land use at this point."},
-    "describe_landuse_layer": {
-        "step_ar": "وصف طبقة استعمالات الأراضي", "step_en": "Describe the land-use layer",
-        "ar": "لمعرفة ما تحتويه طبقة استعمالات الأراضي.", "en": "To see what the land-use layer contains."},
+    # ---- GeoMOLG (official layers of the Ministry of Local Government)
+    "geomolg_at_point": {
+        "step_ar": "بيانات وزارة الحكم المحلي (جيومولج) عند النقطة",
+        "step_en": "Ministry of Local Government data (GeoMOLG) at the point",
+        "ar": "لأن OpenStreetMap لا يحتوي على تصنيف الأرض في المخطط الهيكلي وأحكام البناء ومناطق أ/ب/ج؛ "
+              "هذه بيانات رسمية من جيومولج.",
+        "en": "OpenStreetMap has no master-plan zones, building rules or Areas A/B/C; these are official "
+              "GeoMOLG data."},
+    "list_geomolg_layers": {
+        "step_ar": "قائمة طبقات جيومولج", "step_en": "List the GeoMOLG layers",
+        "ar": "لمعرفة طبقات وزارة الحكم المحلي المتوفرة.", "en": "To see which Ministry of Local Government layers exist."},
+    "query features (GeoMOLG)": {
+        "step_ar": "تنزيل طبقة رسمية من جيومولج", "step_en": "Download an official layer from GeoMOLG",
+        "ar": "لأن السؤال يحتاج بيانات لا يوفرها OpenStreetMap (أو لم يُسجَّل فيه شيء هنا)، فطُلبت الطبقة الرسمية "
+              "من وزارة الحكم المحلي.",
+        "en": "The question needs data OpenStreetMap does not have (or it has nothing mapped here), so the "
+              "official Ministry of Local Government layer was used."},
+    "summarise_layer": {
+        "step_ar": "حساب المساحات والنسب لكل تصنيف", "step_en": "Areas and % per class",
+        "ar": "لقص الطبقة بحدود منطقة الدراسة وحساب المساحة بالدونم والنسبة لكل تصنيف (PostGIS).",
+        "en": "To cut the layer to the study area and measure dunams and % per class (PostGIS)."},
     # ---- saved results (agent/answer_cache.py, agent/step_cache.py)
     "answer_cache (hit)": {
         "step_ar": "استخدام نتيجة محفوظة", "step_en": "Use a saved result",

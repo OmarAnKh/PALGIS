@@ -23,11 +23,9 @@
   },
   "arcgis": {
     "enabled": true,
-    "description": "Small read-only ArcGIS REST server for the GeoMOLG land-use layer",
+    "description": "Small read-only ArcGIS REST server for the official GeoMOLG layers (arcgis_server/layers.csv); needs GEOMOLG_TOKEN in .env",
     "command": "python",
     "args": ["-m", "arcgis_server.server"],
-    "env": {
-      "GEOMOLG_LANDUSE_URL": ""
-    }
+    "env": {}
   }
 }

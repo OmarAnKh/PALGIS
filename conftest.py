@@ -14,6 +14,9 @@ from geo import db
 # saved answers / saved steps (agent/answer_cache.py, agent/step_cache.py) would carry results from one
 # test to the next; the cache tests switch them on again with monkeypatch.setenv("SAVED_RESULTS", "1")
 os.environ["SAVED_RESULTS"] = "0"
+# tests never call the real GeoMOLG (no internet, no token): its tests use a fake ArcGIS server.
+# Set before anything loads .env (load_dotenv does not replace a variable that is already set).
+os.environ["GEOMOLG_TOKEN"] = ""
 
 
 @pytest.fixture(scope="session")

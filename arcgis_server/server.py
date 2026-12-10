@@ -1,66 +1,32 @@
-"""ArcGIS REST MCP server (small, read-only) for the GeoMOLG land-use layer.
+"""ArcGIS REST MCP server (small, read-only) for the official GeoMOLG layers of the Ministry of Local Government.
 
-Why custom: we found no well-established open-source ArcGIS REST MCP server to install,
-so this ~80-line server does the two things we need: describe the layer and query it at a point.
+Why custom: we found no well-established open-source ArcGIS REST MCP server to install, so this small server
+offers the two things the agent asks GeoMOLG for at a point. The real work is in arcgis_server/geomolg.py
+(also used by the agent for whole areas); the layers are the rows of arcgis_server/layers.csv.
 
-The layer URL comes from GEOMOLG_LANDUSE_URL (set in mcp_servers.json), for example
-  https://<server>/arcgis/rest/services/<folder>/<service>/MapServer/0
-If it is empty or the service does not answer, every tool returns status "not_available"
-and the rest of the app keeps working.
+Access needs GEOMOLG_TOKEN in .env. Without it, or if GeoMOLG does not answer, the tools return
+status "not_available" and the rest of the app keeps working.
 """
-import os
-
-import requests
 from mcp.server.fastmcp import FastMCP
 
-URL = os.getenv("GEOMOLG_LANDUSE_URL", "").rstrip("/")
-HEADERS = {"User-Agent": "PalGIS-Assistant/1.0 (student project)"}
+from arcgis_server import geomolg
+
 mcp = FastMCP("arcgis", log_level="WARNING")
 
-NOT_AVAILABLE = {"status": "not_available",
-                 "reason": "طبقة استعمالات الأراضي غير متاحة في المشروع التجريبي / "
-                           "The land-use layer is not available in the pilot"}
 
-
-def _get(path: str, params: dict) -> dict:
-    r = requests.get(f"{URL}{path}", params={**params, "f": "json"}, headers=HEADERS, timeout=20)
-    r.raise_for_status()
-    data = r.json()
-    if "error" in data:
-        raise RuntimeError(data["error"].get("message", "ArcGIS error"))
-    return data
+@mcp.tool()
+def list_geomolg_layers() -> dict:
+    """List the official GeoMOLG layers (Ministry of Local Government) this system can read, what each one
+    answers, and whether access is configured. Example: «ما طبقات وزارة الحكم المحلي المتوفرة؟»"""
+    return geomolg.list_layers()
 
 
 @mcp.tool()
-def describe_landuse_layer() -> dict:
-    """Describe the GeoMOLG master-plan land-use layer (name, fields).
-    Returns status 'not_available' if the layer is not configured or not reachable."""
-    if not URL:
-        return NOT_AVAILABLE
-    try:
-        info = _get("", {})
-        return {"status": "ok", "name": info.get("name"), "geometry_type": info.get("geometryType"),
-                "fields": [f["name"] for f in info.get("fields", [])], "url": URL}
-    except Exception as e:
-        return {**NOT_AVAILABLE, "error": str(e)[:200]}
-
-
-@mcp.tool()
-def landuse_at_point(lat: float, lon: float) -> dict:
-    """Planned land use (master-plan designation) at a point, from GeoMOLG.
-    Example: «ما استعمال الأرض عند هذه النقطة؟» -> landuse_at_point(31.90, 35.20)"""
-    if not URL:
-        return NOT_AVAILABLE
-    try:
-        data = _get("/query", {"geometry": f"{lon},{lat}", "geometryType": "esriGeometryPoint",
-                               "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
-                               "outFields": "*", "returnGeometry": "false"})
-    except Exception as e:
-        return {**NOT_AVAILABLE, "error": str(e)[:200]}
-    features = [f.get("attributes", {}) for f in data.get("features", [])]
-    if not features:
-        return {"status": "ok", "features": [], "note": "No land-use polygon at this point"}
-    return {"status": "ok", "features": features[:3], "source_title": "GeoMOLG", "source_url": URL}
+def geomolg_at_point(lat: float, lon: float, layers: list[str] | None = None) -> dict:
+    """Official GeoMOLG data at a point: master-plan zone and its building rules, Area A/B/C, agricultural
+    land value, nature reserve, land cover. layers: keys from list_geomolg_layers (empty = all).
+    Example: «ما تصنيف الأرض عند هذه النقطة؟» -> geomolg_at_point(31.90, 35.20)"""
+    return geomolg.at_point(lat, lon, layers)
 
 
 if __name__ == "__main__":

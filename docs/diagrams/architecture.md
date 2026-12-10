@@ -18,7 +18,7 @@ flowchart TB
     osm["<b>OpenStreetMap</b><br/>[External system]<br/><small>Geofabrik daily extract (bulk load),<br/>Overpass + Nominatim (on demand)</small>"]
     pcbs["<b>PCBS</b><br/>[External data source]<br/><small>Population 2017–2026, census 2017,<br/>enrolment (loaded once as CSV)</small>"]
     molg["<b>Ministry of Local Government</b><br/>[External data source]<br/><small>Building regulations<br/>(PDFs, downloaded once and indexed)</small>"]
-    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Master-plan land use<br/>(optional, currently off)</small>"]
+    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Official MoLG layers: zones + building rules,<br/>Areas A/B/C, land value, sites (needs a token)</small>"]
 
     user -- "Asks questions, selects areas on the map<br/>[HTTP, browser]" --> palgis
     palgis -- "Answers, maps, tables, steps + reasons, reports" --> user
@@ -26,7 +26,7 @@ flowchart TB
     palgis -- "Facilities, roads, buildings,<br/>outlines, place names" --> osm
     palgis -. "Tables loaded once" .-> pcbs
     palgis -. "PDFs loaded once" .-> molg
-    palgis -. "Land use at a point" .-> geomolg
+    palgis -. "Official planning layers" .-> geomolg
 
     classDef system fill:#1168bd,stroke:#0b4884,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
@@ -61,7 +61,7 @@ flowchart LR
             mpcbs["<b>pcbs</b><br/><small>6 tools over CSV files</small>"]
             mdocs["<b>docs</b><br/><small>Hybrid RAG search:<br/>vectors + BM25</small>"]
             mosm["<b>osm</b><br/><small>osm-mcp-server (PyPI)</small>"]
-            marc["<b>arcgis</b><br/><small>Land use (off)</small>"]
+            marc["<b>arcgis</b><br/><small>GeoMOLG layers</small>"]
         end
 
         csv[("<b>PCBS CSV files</b><br/><small>pcbs_server/data/</small>")]
