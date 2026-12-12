@@ -145,10 +145,13 @@ Tests that need geometry take the `postgis` fixture (conftest.py); they are skip
 - GeoMOLG (https://geomolg.ps, Ministry of Local Government): ArcGIS Server 10.71 at
   `orthophotos.geomolg.ps/adaptor/rest/services` (GEOMOLG_URL); every service answers only with a token. With `GEOMOLG_USERNAME` + `GEOMOLG_PASSWORD`
   `geomolg.token()` logs in to `.../adaptor/tokens/generateToken` itself (1-hour token tied to `GEOMOLG_REFERER`,
-  renewed before it ends and once more on ArcGIS error 498/499); else a ready `GEOMOLG_TOKEN` (expires, not renewed).
+  renewed before it ends and once more on ArcGIS error 498/499); else a ready `GEOMOLG_TOKEN` (expires, not renewed);
+  else the PUBLIC token the open GeoMOLG viewer carries in its Geocortex site config (`GEOMOLG_PUBLIC_CONFIG_URL`,
+  the A3 site `map?f=json`): no account needed, cached 1h, re-fetched on 498/499. Set `GEOMOLG_PUBLIC=0` to turn the
+  public fallback off (the tests do, to stay offline). The public token is the portal's own — note it in a demo.
   Layers, field names and what each answers: `arcgis_server/layers.csv` (field names taken from the public GeoMOLG
   viewer configuration, not yet checked against the live service: `python -m scripts.check_servers` does that once a
-  login is set). Without a login or token every GeoMOLG step says "not available" and is never saved in the answer cache.
+  login is set). Without a login, a token or the public fallback every GeoMOLG step says "not available" and is never saved in the answer cache.
   Layers are in EPSG:28191; we ask for lon/lat (outSR=4326) and measure in EPSG:32636 like everything else.
 - Embeddings: local `intfloat/multilingual-e5-base` (needs `passage: ` / `query: ` prefixes; handled in docs_server/embedder.py).
 

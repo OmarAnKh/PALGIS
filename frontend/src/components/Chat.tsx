@@ -1,6 +1,7 @@
 // The conversation: example questions, messages (answer, sources, tool log) and the question box.
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'   // GFM tables, strikethrough, autolinks (the agent returns tables)
 import { api } from '../api'
 import { EXAMPLES, pick, useI18n } from '../i18n'
 import type { Citation, Message, StudyArea, ToolLogEntry } from '../types'
@@ -87,7 +88,7 @@ function AssistantMessage({ message, busy, onShowReport, onRefresh }: AssistantP
           <button className="link-button" onClick={onRefresh} disabled={busy}>{t('recompute')}</button>
         </div>
       )}
-      <div className="answer" dir="auto"><Markdown>{message.content}</Markdown></div>
+      <div className="answer" dir="auto"><Markdown remarkPlugins={[remarkGfm]}>{message.content}</Markdown></div>
       {!!message.citations?.length && <Citations items={message.citations} />}
       {message.report_id != null && (
         <button className="link-button" onClick={() => onShowReport(message.report_id ?? null)}>📄 {t('answerReport')}</button>

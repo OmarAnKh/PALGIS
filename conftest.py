@@ -16,8 +16,10 @@ from geo import db
 os.environ["SAVED_RESULTS"] = "0"
 # tests never call the real GeoMOLG (no internet, no login, no token): its tests use a fake ArcGIS server.
 # Set before anything loads .env (load_dotenv does not replace a variable that is already set).
+# GEOMOLG_PUBLIC=0 turns off the public-viewer token fallback so has_access() stays offline (returns False).
 for name in ("GEOMOLG_TOKEN", "GEOMOLG_USERNAME", "GEOMOLG_PASSWORD"):
     os.environ[name] = ""
+os.environ["GEOMOLG_PUBLIC"] = "0"
 
 
 @pytest.fixture(scope="session")

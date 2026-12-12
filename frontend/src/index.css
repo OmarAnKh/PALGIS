@@ -163,3 +163,25 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Markdown answers (react-markdown + remark-gfm): readable tables and spacing.
+   GFM tables need remark-gfm (wired in Chat.tsx); these rules give them borders and
+   padding. Logical properties (inline-start/end) keep it correct in Arabic (RTL) and English (LTR). */
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+.answer p { margin: 0.5rem 0; }
+.answer ul, .answer ol { margin: 0.5rem 0; padding-inline-start: 1.25rem; }
+.answer table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75rem 0;
+  font-size: 0.9375rem;
+}
+.answer th, .answer td {
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.6rem;
+  text-align: start;          /* follows the text direction (right in Arabic, left in English) */
+  vertical-align: top;
+}
+.answer thead th { background: var(--muted); font-weight: 600; }
+.answer tbody tr:nth-child(even) { background: var(--muted); }
