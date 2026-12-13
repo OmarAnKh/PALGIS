@@ -19,6 +19,25 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 AREA = h.box(35.200, 31.900, 35.210, 31.910)   # about 950 m x 1,110 m in Ramallah
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _empty_master_plan_snapshot():
+    """These tests assume NO local master-plan snapshot (so "service closed" still means not_available);
+    the snapshot fallback has its own test. Empty the master_plan table for the module and put it back
+    afterwards, so a developer's loaded snapshot (scripts/load_master_plan.py) is not lost. If the
+    database is not running, do nothing (the fallback then reports no snapshot anyway)."""
+    try:
+        from geo import db
+        db.query("CREATE TEMP TABLE _mp_backup AS TABLE master_plan")
+        db.query("TRUNCATE master_plan")
+    except Exception:
+        yield
+        return
+    yield
+    db.query("TRUNCATE master_plan")
+    db.query("INSERT INTO master_plan SELECT * FROM _mp_backup")
+    db.query("DROP TABLE _mp_backup")
+
+
 def feature(geom: dict, category: str, category_en: str = "", name: str = "") -> dict:
     return {"type": "Feature", "geometry": geom,
             "properties": {"category": category, "category_en": category_en, "name": name}}
@@ -255,6 +274,29 @@ def test_geomolg_without_access_gives_a_clear_message(postgis, hub, monkeypatch)
     S.set_point(31.905, 35.205, 300)
     out = json.loads(hub.run(tool(hub, S, "geomolg_at_point").ainvoke({})))
     assert out["status"] == "not_available"
+
+
+def test_master_plan_snapshot_is_used_when_geomolg_is_closed(postgis, monkeypatch):
+    """When the live GeoMOLG service is unavailable, the master-plan layer ("landuse") is answered from
+    the local snapshot (scripts/load_master_plan.py); layers with no snapshot still say not_available."""
+    monkeypatch.setenv("GEOMOLG_TOKEN", "")              # no live access (public fallback is off in tests)
+    from arcgis_server import geomolg as g
+    from geo import db
+    zone = h.box(10.00, 10.00, 10.02, 10.02)             # far from real data: the box holds only this row
+    db.query("INSERT INTO master_plan (landuse, community, geom) "
+             "VALUES ('سكن ب', 'اختبار', ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%(g)s), 4326)))",
+             {"g": json.dumps(zone)})
+    try:
+        bbox = (10.00, 10.00, 10.02, 10.02)              # (min_lat, min_lon, max_lat, max_lon)
+        box = g.features_in_box("landuse", bbox)
+        assert box["status"] == "ok" and box["count"] == 1
+        assert box["features"][0]["properties"]["category"] == "سكن ب"
+        assert "محلية" in box["source"]                  # marked as the local snapshot, not the live service
+        pt = g.at_point(10.01, 10.01, ["landuse"])
+        assert pt["status"] == "ok" and pt["layers"][0]["found"]
+        assert g.features_in_box("abc_areas", bbox)["status"] == "not_available"   # no snapshot for abc
+    finally:
+        db.query("DELETE FROM master_plan WHERE community = 'اختبار'")
 
 
 def test_geomolg_at_point_table(postgis, hub, monkeypatch):

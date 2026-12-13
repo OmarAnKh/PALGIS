@@ -298,6 +298,21 @@ def esri_to_geojson(geom: dict | None) -> dict | None:
 
 # ------------------------------------------------------------------ what is at a point
 def at_point(lat: float, lon: float, keys: list[str] | None = None) -> dict:
+    """What is at a point (every catalogue layer with point_fields). Tries the live GeoMOLG service first;
+    if it is unavailable and the master-plan layer was asked for, falls back to the local snapshot
+    (arcgis_server/fallback.py), which gives the master-plan zone but not its building rules."""
+    result = _live_at_point(lat, lon, keys)
+    if result.get("status") == "ok":
+        return result
+    if keys is None or "landuse" in keys:   # the only layer with an offline copy
+        from arcgis_server import fallback
+        snapshot = fallback.landuse_at_point(lat, lon)
+        if snapshot is not None:
+            return snapshot
+    return result
+
+
+def _live_at_point(lat: float, lon: float, keys: list[str] | None = None) -> dict:
     """The attributes of every catalogue layer (with point_fields) at a point.
     -> {"status": "ok", "layers": [{"layer", "name_ar", "name_en", "found", "features": [...]}, ...]}"""
     if not has_access():
@@ -328,6 +343,18 @@ def at_point(lat: float, lon: float, keys: list[str] | None = None) -> dict:
 
 # ------------------------------------------------------------------ all features in a box
 def features_in_box(key: str, bbox: tuple) -> dict:
+    """Every feature of one layer in a box. Tries the live GeoMOLG service first; if it is unavailable and
+    the layer has a local snapshot (only the master-plan "landuse" layer does, loaded by
+    scripts/load_master_plan.py), falls back to that snapshot so master-plan answers keep working."""
+    result = _live_features_in_box(key, bbox)
+    if result.get("status") == "ok" or key != "landuse":
+        return result
+    from arcgis_server import fallback
+    snapshot = fallback.landuse_in_box(bbox)
+    return snapshot if snapshot is not None else result
+
+
+def _live_features_in_box(key: str, bbox: tuple) -> dict:
     """Every feature of one layer touching bbox = (min_lat, min_lon, max_lat, max_lon), as GeoJSON features
     in lon/lat with properties {"category", "category_en", "name"} (the layer's fields in layers.csv).
     -> {"status": "ok", "layer": {...}, "features": [...], "count", "truncated", "source"}"""

@@ -51,7 +51,8 @@ MCP servers (mcp_servers.json):
 geo/helpers.py  geometry as SQL in PostgreSQL + PostGIS (geo/db.py: connection + tables); GeoJSON dicts in/out
 geo/routing.py  fastest route: roads cut into pieces (road_edges/road_nodes, built once per download), pgr_dijkstra
 db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compose, host port 5433); tables boundaries,
-                osm_fetch, facilities (+ view facilities_latest), feature_fetch, buildings, roads, road_edges, road_nodes
+                osm_fetch, facilities (+ view facilities_latest), feature_fetch, buildings, roads, road_edges, road_nodes,
+                master_plan (GeoMOLG master-plan offline fallback, loaded by scripts/load_master_plan.py)
                 (don't switch to the pgrouting/pgrouting image: it has PostGIS 3.5 and cannot open the 3.6 data volume)
 ```
 - Per-user state: `agent/session.py` (`Session`: study area, last distances, route points A/B set with the map's route
@@ -103,6 +104,7 @@ docker compose run --rm app python -m scripts.run_eval       # 48 test questions
 docker compose run --rm app python -m docs_server.build_index
 docker compose run --rm app python -m scripts.calibrate_docs # pick DOCS_MIN_SIMILARITY
 docker compose run --rm app python -m pcbs_server.prepare_data
+docker compose run --rm app python -m scripts.load_master_plan  # load cache/master_plan.gpkg -> master_plan (GeoMOLG offline fallback)
 ```
 Local (no Docker) needs **Python 3.13** (osm-mcp-server requires it) and the database: `docker compose up -d db`
 (`DATABASE_URL` in `.env`). Run scripts as modules from the repo root.
@@ -153,6 +155,13 @@ Tests that need geometry take the `postgis` fixture (conftest.py); they are skip
   viewer configuration, not yet checked against the live service: `python -m scripts.check_servers` does that once a
   login is set). Without a login, a token or the public fallback every GeoMOLG step says "not available" and is never saved in the answer cache.
   Layers are in EPSG:28191; we ask for lon/lat (outSR=4326) and measure in EPSG:32636 like everything else.
+  OFFLINE FALLBACK (GeoMOLG closes to the public in the mornings): a local snapshot of the master-plan land-use
+  layer lives in the `master_plan` PostGIS table, loaded once from a GeoPackage by `scripts/load_master_plan.py`
+  (`cache/master_plan.gpkg`, EPSG:28191, read with plain sqlite3 — no GDAL/GeoPandas). `arcgis_server/fallback.py`
+  reads it, and `geomolg.features_in_box` / `at_point` use it ONLY after a live call fails (the online path is
+  unchanged). Only the "landuse" layer has a snapshot; other layers still say "not available" when GeoMOLG is
+  closed. The point fallback gives the zone but not its building rules (only the live service has those). The
+  answer says «نسخة محلية محفوظة … / local master-plan snapshot».
 - Embeddings: local `intfloat/multilingual-e5-base` (needs `passage: ` / `query: ` prefixes; handled in docs_server/embedder.py).
 
 ## Defaults

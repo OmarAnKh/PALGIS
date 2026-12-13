@@ -134,6 +134,21 @@ CREATE TABLE IF NOT EXISTS regions (
 );
 CREATE INDEX IF NOT EXISTS regions_geom_idx ON regions USING gist (geom);
 
+-- Offline fallback for the GeoMOLG master-plan land-use layer, loaded from a GeoPackage by
+-- scripts/load_master_plan.py (arcgis_server/fallback.py reads it). The live GeoMOLG service closes to
+-- the public in the mornings; this local copy keeps master-plan answers working. Reference data (a
+-- snapshot), NOT cleared by --clear-cache; reload it to refresh.
+CREATE TABLE IF NOT EXISTS master_plan (
+    id            bigserial PRIMARY KEY,
+    landuse       text,                           -- LandUse_Arabic (the zone, e.g. «سكن ب»)
+    community     text,                           -- CommunityName_Arabic
+    governorate   text,                           -- GovernorateName_Arabic
+    status        text,                           -- Status_Arabic
+    approval_year text,                           -- ApprovalYear
+    geom          geometry(MultiPolygon, 4326) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS master_plan_geom_idx ON master_plan USING gist (geom);
+
 -- Saved answers (agent/answer_cache.py): one row per question MEANING, shared by all users, 7 days.
 -- Saved heavy steps (agent/step_cache.py): coverage gap, built-up, buildings near road, fastest route.
 -- Both are cleared by --clear-cache and are not part of the seed.
