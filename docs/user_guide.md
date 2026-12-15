@@ -88,8 +88,10 @@ text that does not come from the data is removed automatically.
 - **Not covered**: East Jerusalem (J1), land parcels, walking or public-transport routes, neighbourhoods.
 - **Official planning data** (master-plan zone and its building rules, Areas A/B/C, agricultural value, nature
   reserves, land cover, archaeological sites) come from GeoMOLG, the Ministry of Local Government's map service, for
-  the West Bank. They work only when the team has set up GeoMOLG access; otherwise the assistant says they are not
-  available. Building counts come from OpenStreetMap, or from GeoMOLG when OpenStreetMap has none mapped there.
+  the West Bank. GeoMOLG closes to the public on some mornings; when it does, land-use (master-plan zone) answers
+  still work from a local saved snapshot, marked «نسخة محلية محفوظة / local master-plan snapshot», while the other
+  GeoMOLG layers say they are not available until the service reopens. Building counts come from OpenStreetMap, or
+  from GeoMOLG when OpenStreetMap has none mapped there.
 - If you see «⚠️ تم تجاوز حدّ الاستخدام لدى Groq» ("Groq usage limit reached"), wait a minute and ask again.
   Saved answers still work.
 

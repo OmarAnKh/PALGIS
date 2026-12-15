@@ -71,7 +71,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | OpenStreetMap | Facilities, roads, buildings, outlines, place names | Bulk load from the Geofabrik extract; on-demand Overpass / Nominatim |
 | PCBS | Population projections 2017–2026, census 2017, enrolment | Downloaded once into CSV files |
 | Ministry of Local Government | Building regulations (PDF) | Downloaded once and indexed |
-| GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; needs a GeoMOLG account (`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD`; the app gets and renews the token) |
+| GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; every service needs a token — from a GeoMOLG account (`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD`; the app gets and renews it), a ready `GEOMOLG_TOKEN`, or the open viewer's public token (no account). The master-plan land use also has a local offline snapshot |
 
 ---
 
@@ -142,13 +142,22 @@ inputs. If the model fails, the report shows the data only. The user prints it o
 
 ### 6.3 GeoMOLG layers
 
+![GeoMOLG architecture](diagrams/img/geomolg_architecture.png)
+
 ![GeoMOLG sequence](diagrams/img/geomolg_sequence.png)
 
 A point question (`geomolg_at_point`) goes through the arcgis MCP server, one small query per layer. An area question
 (`geomolg_in_area`, and `built_up` when OSM has no buildings) downloads the features directly with
 `arcgis_server/geomolg.py` (pages of 1,000, at most 20,000, kept in memory for 24 h); PostGIS clips them to the
-study area and measures dunams and % per class. Every query carries a token: the app logs in with the account in
-`.env` and renews the token itself. Diagrams: [`diagrams/geomolg.md`](diagrams/geomolg.md).
+study area and measures dunams and % per class. Every query carries a token. `geomolg.py` gets one in order: the
+account in `.env` (logged in and renewed itself), a ready `GEOMOLG_TOKEN`, or — with no account and no token — the
+public token that the open GeoMOLG viewer carries in its site configuration (`GEOMOLG_PUBLIC`, cached an hour,
+re-fetched when a token is refused); so GeoMOLG works out of the box without an account. GeoMOLG closes to the
+public on some mornings; when a live call then fails, the master-plan **land-use** layer is answered from a local
+offline snapshot in the `master_plan` PostGIS table (`arcgis_server/fallback.py`, loaded once by
+`scripts/load_master_plan.py`), marked «نسخة محلية محفوظة / local master-plan snapshot» (zone only, no building
+rules); the other layers stay "not available" until the service reopens. Diagrams:
+[`diagrams/geomolg.md`](diagrams/geomolg.md).
 
 ### 6.4 Failure behaviour
 
@@ -159,8 +168,9 @@ study area and measures dunams and % per class. Every query carries a token: the
 | An MCP server does not start or answer in 20 s | That server is marked unavailable in the status panel; the rest works |
 | OpenStreetMap unreachable | An older saved download is used and its date is given; otherwise a clear message |
 | PostGIS down | Banner «قاعدة البيانات المكانية غير متاحة» / "The spatial database is not available" |
-| GeoMOLG: no account/token, login refused or token refused | "GeoMOLG is not available" with the reason (in the user's language); never saved as an answer; the rest works |
-| GeoMOLG token expired during use | The app logs in again and repeats the query once; the user sees nothing |
+| GeoMOLG: no account/token and the public token is off, or every token is refused | "GeoMOLG is not available" with the reason (in the user's language); never saved as an answer; the rest works |
+| GeoMOLG token expired or rotated during use | The app logs in again (or re-fetches the public token) and repeats the query once; the user sees nothing |
+| GeoMOLG closed to the public (morning hours) | Land-use answers come from the local `master_plan` snapshot, marked «نسخة محلية محفوظة»; the other GeoMOLG layers say "not available" until it reopens |
 | Place not found / ambiguous | The assistant asks which locality is meant |
 
 ---
@@ -255,6 +265,8 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | D11 | Our own small read-only ArcGIS MCP server | An existing one | No established open-source ArcGIS REST MCP server was found |
 | D13 | Choose the source by question type: OSM for what is mapped, GeoMOLG for official planning layers; `built_up` falls back to GeoMOLG buildings in code | Let the model pick freely between two building sources | The professor's rule (OSM when it can answer, otherwise GeoMOLG); a fixed rule in code is predictable and testable |
 | D14 | GeoMOLG access by account: the app gets a 1-hour token itself and renews it (2026-12-10) | A ready token pasted in `.env` (still supported) | Tokens expire (default 20 min, at most a year) and a dead token on demo day breaks every GeoMOLG answer; an account renews itself |
+| D15 | Public-token fallback: with no account, use the token the open GeoMOLG viewer carries in its site config (2026-12-13) | Require an account for any GeoMOLG answer | The account we were given is refused; the public token lets GeoMOLG work out of the box. It is the portal's own token (note it in a demo) and self-heals when rotated |
+| D16 | Offline master-plan snapshot in PostGIS, read only when a live call fails (2026-12-14) | Only live GeoMOLG | GeoMOLG closes to the public most mornings; a local snapshot keeps land-use answers working. Loaded from a GeoPackage with plain `sqlite3` (no GDAL/GeoPandas, golden rule 3); only the land-use layer has a snapshot |
 | D12 | Overpass fallback next to `osm-mcp-server` | MCP server only | Its `search_category` drops features mapped as areas and gets HTTP 406 (no User-Agent); see [osm_tools.md](osm_tools.md) |
 
 ---
@@ -263,8 +275,8 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 
 | Check | How | Result |
 |---|---|---|
-| Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 104 tests, all passing |
-| Tool choice | `scripts/run_eval.py`: 48 questions in 11 categories (`tests/test_questions.csv`) | 42/45 (93%) before the GeoMOLG tools; re-run needed; target ≥ 85% |
+| Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 124 tests, all passing |
+| Tool choice | `scripts/run_eval.py`: 48 questions in 11 categories (`tests/test_questions.csv`) | 42/45 (93%) on the pre-GeoMOLG set; GeoMOLG and offline-snapshot questions added since — re-run `run_eval`; target ≥ 85% |
 | Numbers | Expected values from separate SQL queries (EPSG:32636); QGIS check planned | Examples: 11 schools within 500 m of the test point; Ramallah health gap 2,868 dunams = 12.8% at 1,000 m |
 | Report text | `check_numbers` removes sentences with numbers not in the inputs | Automatic, on every report |
 
@@ -285,7 +297,7 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
 | "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; combine with GeoMOLG zones (`geomolg_in_area`) and population density later |
 | Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
-| GeoMOLG layers | The ArcGIS services need a token. **Status 2026-12-10: no working access yet** (the account we got is refused with 401 "Invalid credentials", a ready token with 498 "Invalid Token"), so these answers say "not available". Field names in `layers.csv` come from the public viewer configuration and are not yet checked live; West Bank only | Ask the Ministry for an ArcGIS Server account that can generate tokens; then put it in `.env` and run `scripts.check_servers` |
+| GeoMOLG layers | The ArcGIS services need a token. The account we were given is still refused (401 "Invalid credentials"), so the app runs on the **public viewer token** instead (no account; it is the portal's own). GeoMOLG also closes to the public most mornings — only the master-plan land-use layer then falls back to the local `master_plan` snapshot; the other layers say "not available". Field names in `layers.csv` come from the public viewer configuration; West Bank only | Ask the Ministry for a working ArcGIS Server account (then `GEOMOLG_USERNAME`/`PASSWORD` + `scripts.check_servers`); add a snapshot of more layers if needed |
 | Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
 | Temperature 0 | Reduces but does not remove variation in wording | Saved results give identical repeat answers |
 | Sessions in memory | Lost on restart; single server | Fine for a local demo |

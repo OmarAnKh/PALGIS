@@ -48,10 +48,12 @@ source_title, source_url}` or `{status: "not_available", reason, suggestion}`.
 | `get_census_indicator` | 2017 census figure (governorate level): `pop_total`, `age_5_9`, `age_10_14`, `age_5_14_share` |
 | `get_enrolment` | Basic-stage students per governorate and school year |
 
-**ArcGIS tools** (`arcgis_server/server.py`; GeoMOLG needs a login in `.env`): `list_geomolg_layers`,
-`geomolg_at_point(lat, lon, layers?)`. Not given to the model directly: our `geomolg_at_point` calls the server's,
-and `geomolg_in_area` downloads features with `arcgis_server/geomolg.py` (thousands of features are too big for an
-MCP answer).
+**ArcGIS tools** (`arcgis_server/server.py`): `list_geomolg_layers`, `geomolg_at_point(lat, lon, layers?)`. Not
+given to the model directly: our `geomolg_at_point` calls the server's, and `geomolg_in_area` downloads features
+with `arcgis_server/geomolg.py` (thousands of features are too big for an MCP answer). Every GeoMOLG request carries
+a token, obtained in order: a GeoMOLG account (`.env`), a ready `GEOMOLG_TOKEN`, or — with neither — the open
+viewer's public token (`GEOMOLG_PUBLIC`, no account). When the live service is closed, the master-plan land-use
+layer is answered from the offline `master_plan` snapshot (`arcgis_server/fallback.py`).
 
 ---
 
@@ -113,8 +115,9 @@ PostgreSQL 17 + PostGIS 3.6 + pgRouting, database `palgis` (`geo/db.py` creates 
 | `road_edges`, `road_nodes` | Routing network: roads cut at junctions, with length and time cost | 842,632 edges |
 | `answer_cache` | Saved answers (key, data version, meaning, result, session changes, hits) | – |
 | `step_cache` | Saved heavy steps | – |
+| `master_plan` | Offline snapshot of the GeoMOLG master-plan land-use layer; used only when the live service is unavailable (reference data, not a cache) | 57,118 |
 
-The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `feature_fetch`, `buildings` and `roads`. `regions` is loaded from `geo/data/palestine_regions.geojson` and the routing network is built by the app on start; the two cache tables start empty.
+The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `feature_fetch`, `buildings` and `roads`. `regions` is loaded from `geo/data/palestine_regions.geojson` and the routing network is built by the app on start; the two cache tables start empty. `master_plan` is loaded once from `cache/master_plan.gpkg` by `python -m scripts.load_master_plan` (not in the seed; `--clear-cache` does not touch it).
 
 ---
 
@@ -157,7 +160,9 @@ Copy `.env.example` to `.env`. Only `GROQ_API_KEY` is required.
 | `DISABLE_SERVERS` | empty | Comma-separated MCP servers to switch off |
 | `GEOMOLG_USERNAME`, `GEOMOLG_PASSWORD` | empty | GeoMOLG account (in `.env` only): the app logs in and renews its token by itself |
 | `GEOMOLG_REFERER` | `https://palgis.local` | The Referer our tokens are tied to (sent with every GeoMOLG request) |
-| `GEOMOLG_TOKEN` | empty | A ready token instead of the account (expires, not renewed); no account and no token = GeoMOLG "not available" |
+| `GEOMOLG_TOKEN` | empty | A ready token instead of the account (expires, not renewed) |
+| `GEOMOLG_PUBLIC` | `1` | With no account and no token, fall back to the open viewer's public token (cached 1 h, re-fetched on 498/499). `0` turns it off (the tests do, to stay offline). Only when this is off **and** there is no account/token does GeoMOLG say "not available" |
+| `GEOMOLG_PUBLIC_CONFIG_URL` | the open GeoMOLG viewer's site config (`…/Geocortex/…/map?f=json`) | Where the public token is read from |
 | `GEOMOLG_URL` | `https://orthophotos.geomolg.ps/adaptor/rest/services` | GeoMOLG ArcGIS REST services folder |
 | `GEOMOLG_TOKEN_URL` | `GEOMOLG_URL` with `/rest/services` → `/tokens/generateToken` | GeoMOLG token service (login) |
 | `DOCS_INDEX_DIR`, `FRONTEND_DIST` | project folders | Where the search index and the built web app are |
@@ -178,6 +183,7 @@ Run from the project folder. With Docker, prefix Python commands with `docker co
 | Ask from the command line | `python -m agent.cli "كم عدد الصيدليات في البيرة؟"` |
 | Database status / clear saved OSM data and results | `python -m geo.db` / `python -m geo.db --clear-cache` |
 | Load OSM facilities, roads, routing network (Geofabrik) | `python -m scripts.load_osm` (`--force`, `--buildings <governorate>`, `--boundaries`, `--outlines`) |
+| Load the GeoMOLG master-plan offline snapshot | `python -m scripts.load_master_plan` (reads `cache/master_plan.gpkg` → `master_plan` table) |
 | Rebuild the PCBS locality files | `python -m scripts.prepare_localities` |
 | Convert PCBS Excel to CSV | `python -m pcbs_server.prepare_data` |
 | Download the MoLG PDFs and index them | `python -m scripts.download_documents` (`--force`, `--no-index`) |

@@ -18,7 +18,7 @@ flowchart TB
     osm["<b>OpenStreetMap</b><br/>[External system]<br/><small>Geofabrik daily extract (bulk load),<br/>Overpass + Nominatim (on demand)</small>"]
     pcbs["<b>PCBS</b><br/>[External data source]<br/><small>Population 2017–2026, census 2017,<br/>enrolment (loaded once as CSV)</small>"]
     molg["<b>Ministry of Local Government</b><br/>[External data source]<br/><small>Building regulations<br/>(PDFs, downloaded once and indexed)</small>"]
-    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Official MoLG layers: zones + building rules,<br/>Areas A/B/C, land value, sites (needs an account)</small>"]
+    geomolg["<b>GeoMOLG ArcGIS</b><br/>[External system]<br/><small>Official MoLG layers: zones + building rules,<br/>Areas A/B/C, land value, sites (account or public token;<br/>land use also from a local snapshot)</small>"]
 
     user -- "Asks questions, selects areas on the map<br/>[HTTP, browser]" --> palgis
     palgis -- "Answers, maps, tables, steps + reasons, reports" --> user
@@ -69,13 +69,13 @@ flowchart LR
     end
 
     subgraph dbc["Docker container: db"]
-        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network,<br/>saved results</small>")]
+        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network,<br/>master-plan snapshot, saved results</small>")]
     end
 
     subgraph ext["External services"]
         groq["<b>Groq API</b><br/><small>gpt-oss, qwen vision</small>"]
         osm["<b>OpenStreetMap</b><br/><small>Overpass, Nominatim</small>"]
-        arcgis["<b>GeoMOLG ArcGIS</b><br/><small>Token service + map layers<br/>(MoLG account)</small>"]
+        arcgis["<b>GeoMOLG ArcGIS</b><br/><small>Token service + map layers<br/>(account or public token)</small>"]
     end
 
     user --> fe

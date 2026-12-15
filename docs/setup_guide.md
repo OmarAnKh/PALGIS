@@ -9,10 +9,12 @@
    This starts the PostGIS database (`db`) and the app (`app`); the app waits until the database is ready.
 4. Optional, once: download and index the regulation PDFs:
    `docker compose run --rm app python -m scripts.download_documents`
-5. Optional: GeoMOLG access (official Ministry of Local Government layers: master-plan zones and their building
-   rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites). Without it everything else
-   works and these questions get "GeoMOLG is not available". You need an account from the Ministry that can
-   create ArcGIS tokens (test it at <https://orthophotos.geomolg.ps/adaptor/tokens/>). Put it in `.env`:
+5. GeoMOLG access (official Ministry of Local Government layers: master-plan zones and their building
+   rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites). **It works out of the box:**
+   with no account and no token the app uses the open GeoMOLG viewer's **public token** (`GEOMOLG_PUBLIC=1`, the
+   default — it is the portal's own token, so note that in a demo). Only with `GEOMOLG_PUBLIC=0` and no account/token
+   do these questions get "GeoMOLG is not available". For your own account from the Ministry that can
+   create ArcGIS tokens (test it at <https://orthophotos.geomolg.ps/adaptor/tokens/>), put it in `.env`:
    ```
    GEOMOLG_USERNAME=...
    GEOMOLG_PASSWORD='...'      # single quotes if it contains $ or #
@@ -22,6 +24,11 @@
    username and password empty, or they are used first). A ready token is not renewed: note its end date.
    Check it: `docker compose run --rm app python -m scripts.check_servers` (GEOMOLG section), then
    `docker compose up -d --force-recreate app` so the app reads the new `.env`.
+6. Optional: GeoMOLG master-plan **offline snapshot**, so land-use (master-plan zone) answers keep working when
+   GeoMOLG closes to the public in the mornings. Put the GeoPackage `cache/master_plan.gpkg` (obtain it from the
+   team — it is git-ignored and not in the seed) in place, then load it once:
+   `docker compose run --rm app python -m scripts.load_master_plan`. Only the land-use layer has a snapshot; the
+   other GeoMOLG layers still need the live service.
 
 Troubleshooting
 
@@ -35,7 +42,8 @@ Troubleshooting
 | `osm: error` in "حالة الخوادم" | the OSM server could not start; other features still work. Run `scripts.check_servers` |
 | Building questions outside Ramallah & Al-Bireh are slow the first time | buildings there are downloaded on demand from public Overpass and then saved for 7 days. Preload a governorate with `scripts.load_osm --buildings <governorate>` and ask the demo questions once before the demo |
 | Ran an older version before: no data outside Ramallah, or no routes | the seed is loaded only into an EMPTY database volume, so your old one was kept. Either `docker compose run --rm app python -m scripts.load_osm` (downloads the OSM extract, a few minutes), or `docker compose down -v` then `docker compose up --build` (**deletes your local database**, which only holds downloaded map data and saved answers) |
-| GeoMOLG questions say "not available" | No GeoMOLG account or token in `.env`, or `.env` changed but the app was not restarted: see step 5, then `docker compose up -d --force-recreate app` |
+| GeoMOLG questions say "not available" | The public token is off (`GEOMOLG_PUBLIC=0`) with no account/token, or GeoMOLG is closed to the public and the layer has no offline snapshot. Check step 5; after an `.env` change run `docker compose up -d --force-recreate app` |
+| A GeoMOLG land-use answer is marked «نسخة محلية محفوظة / local master-plan snapshot» | Normal: the live service was unavailable, so the answer came from the `master_plan` snapshot (step 6). It gives the zone but not its building rules |
 | `check_servers`: "GeoMOLG login failed … Invalid credentials" (401) | The token service refuses the username/password. Test them at <https://orthophotos.geomolg.ps/adaptor/tokens/>: if they fail there too, ask the Ministry for an ArcGIS Server account that can generate tokens. If they work there, check `.env` (quotes around a password with `$` or `#`). After a failed login the app waits 5 minutes before trying again |
 | `check_servers`: every GeoMOLG layer "not answering" with "Expecting value", or "Invalid Token" (498) | The ready token in `GEOMOLG_TOKEN` was refused: expired, or made for another Referer/IP. Make a new one (step 5) |
 | Need to reset cached OSM data | `docker compose run --rm app python -m geo.db --clear-cache` (or delete everything, database included: `docker compose down -v`) |
