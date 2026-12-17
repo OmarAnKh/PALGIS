@@ -6,7 +6,7 @@
 | [Spatial associations](spatial_associations.md) | Students and analysts | Import business categories, discover rules and explore candidate areas |
 | [Setup guide](setup_guide.md) | Anyone installing it | Docker or local install, troubleshooting, QGIS, demo checklist |
 | [System design](system_design.md) | Team, reviewers, the committee | Goals, constraints, context, architecture, request flow, concepts, decisions, quality, risks, glossary |
-| [Reference](reference.md) | Developers (look things up) | The 18 tools, MCP servers, HTTP API, database tables, data files, settings, commands, defaults |
+| [Reference](reference.md) | Developers (look things up) | The 19 tools, MCP servers, HTTP API, database tables, data files, settings, commands, defaults |
 | [Developer guide](developer_guide.md) | The team, future maintainers | Repository layout, project rules, workflow, tests and evaluation, how to add tools / documents / data |
 | [Data sources](data_sources.md) | Everyone | Every dataset: what, licence, date, limits; the indexed documents |
 | [OSM tools](osm_tools.md) | Developers | The ready-made OpenStreetMap MCP server and why we add a fallback |

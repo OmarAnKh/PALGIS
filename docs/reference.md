@@ -91,6 +91,8 @@ the header `X-Session-Id: <uuid>`; the web app creates one per browser. `health`
 | POST | `/api/area/polygon` ● | `{geometry}` | Study area = a polygon drawn on the map |
 | POST | `/api/area/radius` ● | `{radius_m}` | Change the radius around the clicked point |
 | POST | `/api/route/points` ● | `{start: [lat, lon], end: [lat, lon]}` | Remember route points A and B (`null` removes one) |
+| GET | `/api/associations/categories` | – | The 12 business categories (key, Arabic / English name) |
+| POST | `/api/associations/analyze` ● | `{categories[], cell_size_m?, target?, grid_shift?, min_support?, min_confidence?, min_lift?, min_count?}` | Apriori association rules and candidate areas for the current study area (not answer-cached) |
 | POST | `/api/clear` ● | – | Clear the conversation: study area, messages, answer reports |
 | POST | `/api/report` ● | `{language}` | Build the one-page report for the current locality |
 | GET | `/api/report` ● | `lang` | Locality report page (HTML) |
@@ -117,8 +119,10 @@ PostgreSQL 17 + PostGIS 3.6 + pgRouting, database `palgis` (`geo/db.py` creates 
 | `answer_cache` | Saved answers (key, data version, meaning, result, session changes, hits) | – |
 | `step_cache` | Saved heavy steps | – |
 | `master_plan` | Offline snapshot of the GeoMOLG master-plan land-use layer; used only when the live service is unavailable (reference data, not a cache) | 57,118 |
+| `business_snapshots` | One row per imported OSM category snapshot for association analysis: download / import times, source URL, catalog version, coverage | – |
+| `business_points` | Mapped points of the 12 categories in a snapshot: OSM id, category, names, original tags, representative point | hairdressers/salons 203 (latest snapshot) |
 
-The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `feature_fetch`, `buildings` and `roads`. `regions` is loaded from `geo/data/palestine_regions.geojson` and the routing network is built by the app on start; the two cache tables start empty. `master_plan` is loaded once from `cache/master_plan.gpkg` by `python -m scripts.load_master_plan` (not in the seed; `--clear-cache` does not touch it).
+The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `feature_fetch`, `buildings` and `roads`. `regions` is loaded from `geo/data/palestine_regions.geojson` and the routing network is built by the app on start; the two cache tables start empty. `master_plan` is loaded once from `cache/master_plan.gpkg` by `python -m scripts.load_master_plan` (not in the seed; `--clear-cache` does not touch it). `business_snapshots` / `business_points` are imported by `python -m scripts.load_businesses` (not in the seed; `--clear-cache` does not touch them — they are reference data, separate from the OSM request caches).
 
 ---
 
@@ -135,7 +139,7 @@ The seed (`db/seed/*.sql.gz`) holds `boundaries`, `osm_fetch`, `facilities`, `fe
 | `pcbs_server/data/localities_review.csv` | 68 localities that could not be placed automatically (fill lat / lon to add them) |
 | `geo/data/palestine_regions.geojson` | Governorate and region outlines |
 | `docs_server/documents/catalogue.csv` + PDFs | The 6 indexed documents (5 MoLG regulations + Ramallah permit leaflet) |
-| `tests/test_questions.csv`, `tests/results.csv` | The 48 evaluation questions and the latest results |
+| `tests/test_questions.csv`, `tests/results.csv` | The 50 evaluation questions and the latest results |
 
 Where each dataset comes from, and its licence: [data_sources.md](data_sources.md).
 
@@ -180,7 +184,9 @@ Run from the project folder. With Docker, prefix Python commands with `docker co
 | Stop | `Ctrl+C` or `docker compose down` (never `down -v` unless you want to delete the database) |
 | Unit tests (offline) | `pytest` |
 | Check servers, PostGIS and Groq models | `python -m scripts.check_servers` |
-| Evaluation (48 questions → `tests/results.csv`) | `python -m scripts.run_eval` (`--only N1 N2`, `--model …`) |
+| Evaluation (50 questions → `tests/results.csv`) | `python -m scripts.run_eval` (`--only N1 N2`, `--output <csv>`, `--model …`) |
+| Import the OSM business snapshot (Associations page) | `python -m scripts.load_businesses` (`--force` re-downloads the Geofabrik extract) |
+| Evaluate associations (west / east holdout) | `python -m scripts.evaluate_associations --locality-key 301810 --target hairdressers` |
 | Ask from the command line | `python -m agent.cli "كم عدد الصيدليات في البيرة؟"` |
 | Database status / clear saved OSM data and results | `python -m geo.db` / `python -m geo.db --clear-cache` |
 | Load OSM facilities, roads, routing network (Geofabrik) | `python -m scripts.load_osm` (`--force`, `--buildings <governorate>`, `--boundaries`, `--outlines`) |
@@ -208,3 +214,4 @@ Run from the project folder. With Docker, prefix Python commands with `docker co
 | Saved results and OSM downloads | kept 7 days |
 | Sessions | in memory, forgotten after 12 hours unused |
 | Route speeds (km/h) | motorway 90 · trunk 70 · primary 55 · secondary 45 · tertiary 35 · unclassified 30 · residential 25 · service 15 · living street 10 · other 25 |
+| Association analysis | cell 500 m (choices 250 / 500 / 1,000) · min support 5% · min confidence 60% · min lift 1.1 · min 5 joint cells · itemsets up to 3 categories · needs ≥ 20 cells · caps 250 km², 5,000 cells, 45 s |

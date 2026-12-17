@@ -39,9 +39,10 @@ Run the tests: `docker compose run --rm app pytest`. Without Docker, or if somet
 | Document | For | What is in it |
 |---|---|---|
 | [User guide](docs/user_guide.md) | Planners, anyone using the app | The screen, choosing an area, what to ask, reading answers, reports, limits |
+| [Spatial associations](docs/spatial_associations.md) | Students and analysts | Import business categories, discover rules and explore candidate areas |
 | [Setup guide](docs/setup_guide.md) | Anyone installing it | Docker or local install, troubleshooting, QGIS, demo checklist |
 | [System design](docs/system_design.md) | Team, reviewers, the committee | Goals, constraints, context, architecture, request flow, concepts, decisions, quality, risks, glossary |
-| [Reference](docs/reference.md) | Developers (look things up) | The 18 tools, MCP servers, HTTP API, database tables, data files, settings, commands, defaults |
+| [Reference](docs/reference.md) | Developers (look things up) | The 19 tools, MCP servers, HTTP API, database tables, data files, settings, commands, defaults |
 | [Developer guide](docs/developer_guide.md) | The team, future maintainers | Repository layout, project rules, workflow, tests and evaluation, how to add tools / documents / data |
 | [Data sources](docs/data_sources.md) | Everyone | Every dataset: what, licence, date, limits; the indexed documents |
 | [OSM tools](docs/osm_tools.md) | Developers | The ready-made OpenStreetMap MCP server and why we add a fallback |

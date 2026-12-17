@@ -29,6 +29,13 @@
    team — it is git-ignored and not in the seed) in place, then load it once:
    `docker compose run --rm app python -m scripts.load_master_plan`. Only the land-use layer has a snapshot; the
    other GeoMOLG layers still need the live service.
+7. Optional: the **Associations** page (spatial association rules and candidate areas). A fresh database has no
+   business snapshot, so the page — and the `spatial_associations` chat tool — reply `data_required` until you
+   import one, once:
+   `docker compose run --rm app python -m scripts.load_businesses`. It reuses the Geofabrik OSM extract (downloads it
+   if needed, a few minutes) and imports the 12 service / business categories. Run one importer at a time, and **not**
+   at the same time as `scripts.load_osm` (they share osmium's intermediate files). The snapshot is reference data:
+   it is not in the seed and `--clear-cache` does not remove it.
 
 Troubleshooting
 
@@ -47,6 +54,8 @@ Troubleshooting
 | `check_servers`: "GeoMOLG login failed … Invalid credentials" (401) | The token service refuses the username/password. Test them at <https://orthophotos.geomolg.ps/adaptor/tokens/>: if they fail there too, ask the Ministry for an ArcGIS Server account that can generate tokens. If they work there, check `.env` (quotes around a password with `$` or `#`). After a failed login the app waits 5 minutes before trying again |
 | `check_servers`: every GeoMOLG layer "not answering" with "Expecting value", or "Invalid Token" (498) | The ready token in `GEOMOLG_TOKEN` was refused: expired, or made for another Referer/IP. Make a new one (step 5) |
 | Need to reset cached OSM data | `docker compose run --rm app python -m geo.db --clear-cache` (or delete everything, database included: `docker compose down -v`) |
+| The Associations page says the business data must be imported (`data_required`) | No snapshot yet, or it is from an older category catalogue: run `docker compose run --rm app python -m scripts.load_businesses` (step 7) |
+| `load_businesses` says an import is already running (lock file) | A previous import was interrupted. Confirm no importer is running, then remove `cache/geofabrik/business-import.lock` and run it again |
 
 ## B. Without Docker (Windows or Linux)
 
@@ -91,5 +100,6 @@ npx @modelcontextprotocol/inspector python -m docs_server.server
 3. The seeded database already has the OSM data. For buildings in another governorate run
    `docker compose run --rm app python -m scripts.load_osm --buildings <governorate>`. Then ask the demo questions
    once before presenting (`demo_questions.txt`): they are saved and come back instantly (⚡).
+   To demo the **Associations** page, import the business snapshot first (step 7) — it is not in the seed.
 4. Demo (build prompt §14): report on Ramallah with 1 km health gap → «غيّر المسافة إلى 800 متر» →
    «قارن مع البيرة» → «ما هي الارتدادات المطلوبة في منطقة سكن (ب)؟» → open the cited page → «📄 التقرير».

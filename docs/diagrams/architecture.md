@@ -12,7 +12,7 @@ Exported images (PNG, made with mermaid-cli): `docs/diagrams/img/`.
 ```mermaid
 flowchart TB
     user["<b>Municipal planner / decision maker</b><br/>[Person]<br/><small>Asks in Arabic or English.<br/>No GIS skills needed.</small>"]
-    palgis["<b>PalGIS Assistant</b><br/>[Software system]<br/><small>Bilingual AI assistant: spatial answers, maps<br/>and one-page reports for all Palestinian localities</small>"]
+    palgis["<b>PalGIS Assistant</b><br/>[Software system]<br/><small>Bilingual AI assistant: spatial answers, maps,<br/>reports and spatial association analysis<br/>for all Palestinian localities</small>"]
 
     groq["<b>Groq API</b><br/>[External system]<br/><small>LLM inference: gpt-oss-120b, gpt-oss-20b,<br/>qwen vision model (reports)</small>"]
     osm["<b>OpenStreetMap</b><br/>[External system]<br/><small>Geofabrik daily extract (bulk load),<br/>Overpass + Nominatim (on demand)</small>"]
@@ -51,10 +51,11 @@ flowchart LR
     end
 
     subgraph app["Docker container: app (Python 3.13)"]
-        api["<b>Backend API</b><br/>[FastAPI]<br/><small>Sessions, /api/ask, /api/area/*,<br/>/api/report/*, report pages</small>"]
+        api["<b>Backend API</b><br/>[FastAPI]<br/><small>Sessions, /api/ask, /api/area/*,<br/>/api/associations/*, /api/report/*,<br/>report pages</small>"]
         agent["<b>Agent</b><br/>[LangChain + Groq]<br/><small>Picks tools (max 6 calls),<br/>writes the answer. Logs each<br/>step with its reason.</small>"]
         cache["<b>Saved results</b><br/>[answer_cache, step_cache]<br/><small>Same meaning → saved answer,<br/>7 days</small>"]
-        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, locality report,<br/>documents, GeoMOLG at a point / in an area</small>"]
+        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, spatial associations,<br/>locality report, documents,<br/>GeoMOLG at a point / in an area</small>"]
+        assoc["<b>Association engine</b><br/>[geo/association.py]<br/><small>Grid baskets in PostGIS,<br/>Apriori rules + candidate areas.<br/>No LLM, no Groq.</small>"]
         hub["<b>MCP hub</b><br/>[mcp_hub.py]<br/><small>One stdio session per server</small>"]
 
         subgraph mcp["MCP servers (separate processes)"]
@@ -69,7 +70,7 @@ flowchart LR
     end
 
     subgraph dbc["Docker container: db"]
-        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network,<br/>master-plan snapshot, saved results</small>")]
+        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network, business<br/>snapshot, master-plan snapshot,<br/>saved results</small>")]
     end
 
     subgraph ext["External services"]
@@ -91,6 +92,9 @@ flowchart LR
     mpcbs --> csv
     mdocs --> idx
     tools -- "spatial SQL<br/>[psycopg]" --> db
+    api -- "/api/associations/*" --> assoc
+    tools -- "spatial_associations" --> assoc
+    assoc -- "snapshot SQL<br/>[psycopg]" --> db
     cache -- "SQL" --> db
     tools -- "on-demand downloads" --> osm
     mosm --> osm
@@ -101,7 +105,7 @@ flowchart LR
     classDef store fill:#2f7d4f,stroke:#1f5535,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
     classDef person fill:#08427b,stroke:#052e56,color:#fff
-    class fe,api,agent,tools,cache,hub,mosm,mpcbs,mdocs,marc container
+    class fe,api,agent,tools,cache,hub,assoc,mosm,mpcbs,mdocs,marc container
     class db,idx,csv store
     class groq,osm,arcgis external
     class user person

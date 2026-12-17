@@ -6,8 +6,9 @@ How the parts fit together: [system_design.md](system_design.md). Exact names an
 ## 1. Repository layout
 
 ```
-agent/          the agent, our 12 analysis tools, saved results, tool log + reasons, MCP hub   (Student A)
-geo/            PostGIS helpers, routing, Palestine outline, OSM downloads, database tables     (Student A)
+agent/          the agent, our 13 analysis tools, saved results, tool log + reasons, MCP hub   (Student A)
+geo/            PostGIS helpers, routing, Palestine outline, OSM downloads, association engine,
+                database tables                                                                 (Student A)
 arcgis_server/  GeoMOLG client + layer catalogue (layers.csv) + small MCP server               (Student A)
 pcbs_server/    MCP server: PCBS statistics + the CSV files                                     (Student B)
 docs_server/    MCP server: PDF indexing and hybrid search + the PDFs                           (Student B)
@@ -68,12 +69,13 @@ Commit with your own name. Never commit `.env`, `cache/` or `frontend/dist/`.
 
 ## 4. Tests
 
-- **Unit tests** (104): `pytest` from the project root. They are offline: a fake LLM, fake OSM data and
+- **Unit tests** (136): `pytest` from the project root. They are offline: a fake LLM, fake OSM data and
   `EMBED_MODEL=fake`. Tests that need geometry take the `postgis` fixture (`conftest.py`) and are skipped if the
   database is not running. `conftest.py` sets `SAVED_RESULTS=0`; cache tests switch it on themselves.
-- **Evaluation**: `scripts/run_eval.py` asks the 48 questions in `tests/test_questions.csv` with the real model
+- **Evaluation**: `scripts/run_eval.py` asks the 50 questions in `tests/test_questions.csv` with the real model
   and writes `tests/results.csv` (tools called, answer, time, whether the expected tool was used).
-  Target: expected tool used in ≥ 85% (41/48); 42/45 before the GeoMOLG tools (G1–G3 added, Q23 changed): re-run. It empties the answer cache first so every question is
+  Target: expected tool used in ≥ 85%; 42/45 before the GeoMOLG tools (G1–G3 and the association questions AS1–AS2
+  added, Q23 changed): re-run. It empties the answer cache first so every question is
   really worked out (except the `cache` category, which tests saved answers). One run uses a large part of the Groq
   free daily quota: run it once, not in parallel with other work.
 - **Numbers**: fill `qgis_expected` in `tests/test_questions.csv` from QGIS (same area, measured in EPSG:32636) and
@@ -155,7 +157,7 @@ npm install @mermaid-js/mermaid-cli           # in any folder outside the projec
 npx mmdc -i docs/diagrams/architecture.md -o docs/diagrams/img/architecture.png -c docs/diagrams/mermaid.json -s 2 -b white
 ```
 Rename the outputs to the names the pages use: `architecture-1/2` → `architecture_context` / `architecture_containers`,
-`sequence-1/2` → `sequence_ask` / `sequence_report`, `geomolg-1/2` → `geomolg_architecture` / `geomolg_sequence`
+`sequence-1/2/3` → `sequence_ask` / `sequence_report` / `sequence_associations`, `geomolg-1/2` → `geomolg_architecture` / `geomolg_sequence`
 (PNG and SVG). Run one `mmdc` at a time: two at once can fail to start Chrome.
 Keep Arabic out of the diagram labels: the image renderer draws mixed Arabic / English in the wrong order.
 

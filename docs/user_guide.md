@@ -20,7 +20,7 @@ Try: «كم عدد المدارس في نابلس؟» or "Show the areas in Rama
 | **Map** (الخريطة) | Shows the study area, facilities, coverage gaps (red), buildings, roads and routes. A legend explains the colours |
 | **Chat** (المحادثة) | Your questions and the answers, with sources and the steps taken |
 | **Table and chart** | The numbers behind the answer; **⬇️ Download the table (CSV)** |
-| **Pages**: Assistant · Report · Documents | The locality report page and the list of indexed regulations |
+| **Pages**: Assistant · Associations · Report · Documents | The association-analysis page, the locality report page and the list of indexed regulations |
 | **System status** dot | Green = all services running. Click it to see each data source and the language model |
 
 ## 3. Choosing where to ask about
@@ -49,6 +49,7 @@ the locality centre**, marked "approximate".
 | Buildings and roads | «كم عدد المباني في البيرة؟» · «كم مبنى يقع ضمن 100 م من شارع الإرسال؟» |
 | Fastest route | "Fastest route from Nablus to Ramallah" · «أقصر وقت من هذه النقطة إلى أقرب مستشفى» |
 | Rules and regulations | «ما هي نسبة البناء المسموحة في منطقة سكن ب؟» · "What are the parking requirements for a shop?" |
+| Spatial associations (which services cluster together; areas for a new business) | «اكتشف الارتباطات المكانية بين المقاهي والصيدليات» · "Explore candidate areas for a hairdresser" — opens the **Associations** page |
 | Report | «أعطني تقريراً عن قلقيلية» |
 
 Follow-up questions work: the assistant remembers the last 4 questions and answers.
@@ -73,6 +74,24 @@ If a place name is ambiguous (two villages with the same name), the assistant as
 
 Use **🖨️ Print / save as PDF** on the report page. **✨ Rewrite with AI** writes a new text. Any number in the AI
 text that does not come from the data is removed automatically.
+
+## The Associations page
+
+Open **Associations** at the top of the screen. This page finds categories of mapped services and businesses that
+appear in the same places — and, if you choose a target, areas that match those patterns but have no such business yet.
+
+1. On the Assistant map, choose a locality or draw an area (the page uses your current study area).
+2. Open **Associations**. Choose at least two categories (schools, health, pharmacies, parks, hairdressers / salons,
+   cafés, restaurants, supermarkets, convenience shops, bakeries, banks, clothing shops) and a cell width (250, 500
+   or 1,000 m). To explore locations for a new business, also choose a **target** category.
+3. Click **Analyze associations**. Select a rule to see where it holds on the map; **Export CSV** saves the rules.
+
+Read the results as **evidence, not advice**: they show where mapped businesses occur together, not customer demand,
+profitability or an available shop. OSM data is incomplete, so a missing business does not prove none exists;
+hairdressers include salons; a candidate is an area to look into, not a ranked site. The method, the metrics
+(support, confidence, lift) and an evaluation are in [spatial_associations.md](spatial_associations.md).
+If the page says the business data must be imported, ask whoever set up the app to run the importer (see the
+[setup guide](setup_guide.md)).
 
 ## 7. Good to know (limits)
 

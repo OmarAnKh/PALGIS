@@ -37,6 +37,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | Buildings and roads (counts, footprint, lengths) | «كم مبنى يقع ضمن 100 م من شارع الإرسال؟» |
 | Fastest driving route | "Fastest route from Nablus to Ramallah" |
 | Rules and regulations (cited from official PDFs) | «ما هي الارتدادات المطلوبة في منطقة سكن أ؟» |
+| Spatial association rules and candidate areas (Apriori over mapped OSM categories) | «اكتشف الارتباطات المكانية بين المقاهي والصيدليات» · «اقترح مناطق مرشحة لصالون حلاقة» |
 | One-page locality report and per-answer report | «أعطني تقريراً عن بيت لحم» |
 
 **Quality goals (top 3)**
@@ -72,6 +73,7 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | PCBS | Population projections 2017–2026, census 2017, enrolment | Downloaded once into CSV files |
 | Ministry of Local Government | Building regulations (PDF) | Downloaded once and indexed |
 | GeoMOLG ArcGIS (Ministry of Local Government) | Official layers OSM does not have: master-plan zones and their building rules, Areas A/B/C, agricultural value, reserves, land cover, archaeological sites, MoLG buildings | On demand; every service needs a token — from a GeoMOLG account (`GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD`; the app gets and renews it), a ready `GEOMOLG_TOKEN`, or the open viewer's public token (no account). The master-plan land use also has a local offline snapshot |
+| OpenStreetMap (association snapshot) | 12 service / business categories for spatial association analysis (`business_snapshots` / `business_points`) | Imported once by `scripts.load_businesses`; separate from the on-demand OSM caches |
 
 ---
 
@@ -79,8 +81,9 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 
 | Problem | Approach |
 |---|---|
-| Understand free-form Arabic / English questions | An LLM **agent** (LangChain `create_agent` + Groq `gpt-oss-120b`) chooses among 18 tools |
+| Understand free-form Arabic / English questions | An LLM **agent** (LangChain `create_agent` + Groq `gpt-oss-120b`) chooses among 19 tools |
 | Correct numbers | The model never computes: tools run tested SQL in **PostGIS**, measured in EPSG:32636 (metres) |
+| Find services / businesses that cluster together | **Apriori** association rules over an imported OSM category snapshot, on a metric grid in PostGIS; evidence of mapped co-occurrence only (not demand or profit) |
 | Connect different data sources the same way | **MCP servers** for PCBS, documents, OSM and ArcGIS, started once and kept open |
 | Answer rules questions without inventing | **Hybrid RAG** (vectors + BM25) over the official PDFs; answers cite title, page and article |
 | Driving routes | **pgRouting** on the OSM road network (Dijkstra, time cost from speed per road class) |
@@ -99,7 +102,8 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 | Backend API | `backend/main.py`, `backend/sessions.py` | FastAPI endpoints, per-user sessions, answer snapshots | Student C |
 | Reports | `backend/report.py`, `backend/answer_report.py`, `backend/ai_report.py` | Locality report, per-answer report, AI-written report text with number check | Student C |
 | Agent | `agent/agent.py`, `agent/prompts.py` | Runs the model with the tools, fallback model, error messages | Student A |
-| Analysis tools | `agent/tools.py` | The 10 tools we wrote (study area, facilities, gap, route, …) | Student A |
+| Analysis tools | `agent/tools.py` | The 13 tools we wrote (study area, facilities, gap, route, spatial associations, …) | Student A |
+| Association engine | `geo/association.py`, `geo/business_categories.py` | Spatial baskets in PostGIS + Apriori rules and candidate areas; snapshot imported by `scripts/load_businesses.py` | Student A |
 | Saved results | `agent/answer_cache.py`, `agent/step_cache.py` | Answer cache by meaning, cache of heavy SQL steps | Student A |
 | Tool log and reasons | `agent/tool_log.py`, `agent/tool_reasons.py` | Logs each step with its reason, in both languages | Student A |
 | MCP hub | `agent/mcp_hub.py`, `mcp_servers.json` | Starts the 4 MCP servers once and keeps their sessions open | Student A |
@@ -173,6 +177,20 @@ rules); the other layers stay "not available" until the service reopens. Diagram
 | GeoMOLG closed to the public (morning hours) | Land-use answers come from the local `master_plan` snapshot, marked «نسخة محلية محفوظة»; the other GeoMOLG layers say "not available" until it reopens |
 | Place not found / ambiguous | The assistant asks which locality is meant |
 
+### 6.5 Spatial associations (`POST /api/associations/analyze`)
+
+![Associations analysis](diagrams/img/sequence_associations.png)
+
+The Associations page — and the `spatial_associations` chat tool — use a separate engine (`geo/association.py`) with
+no LLM and no Groq key. From one consistent PostGIS snapshot it clips the study area to coverage, lays a metric grid
+(250 / 500 / 1,000 m) and makes each cell a **basket** of the mapped OSM categories in it (empty cells included).
+**Apriori** mines itemsets of up to three categories and returns rules with support, confidence and lift. With a
+target category it also returns candidate cells (categories match a rule's antecedent, no mapped target in the cell
+yet) and the straight-line distance to the nearest mapped target. Analyses are capped (≤ 250 km², ≤ 5,000 cells,
+45 s) and are **never answer-cached** — a rule is evidence of mapped co-occurrence, not demand or profitability. The
+imported snapshot (`business_snapshots` / `business_points`) is separate from the on-demand OSM caches and is not
+cleared by `--clear-cache`. Method, denominator and evaluation: [spatial_associations.md](spatial_associations.md).
+
 ---
 
 ## 7. Deployment view
@@ -232,7 +250,8 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | Step cache (`step_cache` table) | Step name + inputs + dates of the OSM downloads used | 7 days | Coverage gap, built-up, buildings near road, fastest route |
 | OSM downloads (`osm_fetch`, `feature_fetch`) | Bounding box (any saved box that covers it) | 7 days | Older copy used if OSM is unreachable |
 
-`SAVED_RESULTS=0` turns the two result caches off. `python -m geo.db --clear-cache` empties them.
+`SAVED_RESULTS=0` turns the two result caches off. `python -m geo.db --clear-cache` empties them. Spatial association
+analyses (§6.5) are **not** answer-cached: they always recompute from the current imported snapshot.
 
 ### 8.8 Privacy and security
 - No user accounts. Each browser gets a random session id (`X-Session-Id`); conversations live in memory and are
@@ -267,6 +286,7 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 | D14 | GeoMOLG access by account: the app gets a 1-hour token itself and renews it (2026-12-10) | A ready token pasted in `.env` (still supported) | Tokens expire (default 20 min, at most a year) and a dead token on demo day breaks every GeoMOLG answer; an account renews itself |
 | D15 | Public-token fallback: with no account, use the token the open GeoMOLG viewer carries in its site config (2026-12-13) | Require an account for any GeoMOLG answer | The account we were given is refused; the public token lets GeoMOLG work out of the box. It is the portal's own token (note it in a demo) and self-heals when rotated |
 | D16 | Offline master-plan snapshot in PostGIS, read only when a live call fails (2026-12-14) | Only live GeoMOLG | GeoMOLG closes to the public most mornings; a local snapshot keeps land-use answers working. Loaded from a GeoPackage with plain `sqlite3` (no GDAL/GeoPandas, golden rule 3); only the land-use layer has a snapshot |
+| D17 | Spatial association analysis as a separate engine — Apriori over an imported OSM category snapshot, outside the LLM agent and the answer cache (2026-12-17) | Let the agent compute it per question; store it in the shared caches | It needs many mapped points over a grid, one repeatable snapshot and heavy SQL — unsuited to a per-question agent call, and the page runs with no Groq key. Results are evidence of mapped co-occurrence only (never demand, profit or a ranked site), so they are not answer-cached and the snapshot is kept separate from the request caches |
 | D12 | Overpass fallback next to `osm-mcp-server` | MCP server only | Its `search_category` drops features mapped as areas and gets HTTP 406 (no User-Agent); see [osm_tools.md](osm_tools.md) |
 
 ---
@@ -275,8 +295,9 @@ fixed bilingual explanation from `agent/tool_reasons.py`. The chat shows them un
 
 | Check | How | Result |
 |---|---|---|
-| Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 124 tests, all passing |
-| Tool choice | `scripts/run_eval.py`: 48 questions in 11 categories (`tests/test_questions.csv`) | 42/45 (93%) on the pre-GeoMOLG set; GeoMOLG and offline-snapshot questions added since — re-run `run_eval`; target ≥ 85% |
+| Unit tests | `pytest`: fake LLM, fake OSM, fake embeddings, real PostGIS | 136 tests, all passing (offline) |
+| Tool choice | `scripts/run_eval.py`: 50 questions in 12 categories (`tests/test_questions.csv`) | 42/45 (93%) on the pre-GeoMOLG set; GeoMOLG and association questions added since — re-run `run_eval`; target ≥ 85% |
+| Associations | `scripts/evaluate_associations.py`: west / east holdout, precision and recall vs a category-richness baseline | Exploratory; a single split is diagnostic, not proof — see [spatial_associations.md](spatial_associations.md) |
 | Numbers | Expected values from separate SQL queries (EPSG:32636); QGIS check planned | Examples: 11 schools within 500 m of the test point; Ramallah health gap 2,868 dunams = 12.8% at 1,000 m |
 | Report text | `check_numbers` removes sentences with numbers not in the inputs | Automatic, on every report |
 
@@ -296,6 +317,7 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | Census 2017 | Only Ramallah & Al-Bireh governorate | Add other governorates' tables |
 | East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
 | "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; combine with GeoMOLG zones (`geomolg_in_area`) and population density later |
+| Spatial associations | Rules are mapped OSM co-occurrence, not demand, profitability or premises availability; sensitive to grid size and placement; download time is not the survey date; hairdressers include salons | Stated on the Associations page and in the tool note; a candidate is an area to investigate, not a ranked site; validate in the field (see [spatial_associations.md](spatial_associations.md)) |
 | Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
 | GeoMOLG layers | The ArcGIS services need a token. The account we were given is still refused (401 "Invalid credentials"), so the app runs on the **public viewer token** instead (no account; it is the portal's own). GeoMOLG also closes to the public most mornings — only the master-plan land-use layer then falls back to the local `master_plan` snapshot; the other layers say "not available". Field names in `layers.csv` come from the public viewer configuration; West Bank only | Ask the Ministry for a working ArcGIS Server account (then `GEOMOLG_USERNAME`/`PASSWORD` + `scripts.check_servers`); add a snapshot of more layers if needed |
 | Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
@@ -309,6 +331,9 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | Term | Meaning |
 |---|---|
 | Agent | The LLM plus the tools it can call in a loop until it can answer |
+| Apriori | A classic algorithm that finds sets of items that often occur together, then association rules between them |
+| Association rule | "An area with A (and B) tends to also have C", measured by support, confidence and lift |
+| Basket (grid cell) | One grid cell's set of mapped categories — the unit of the association analysis (empty cells included) |
 | Coverage gap | Part of a study area farther than a set straight-line distance from every mapped facility |
 | Dunam (دونم) | 1,000 m² |
 | EPSG:4326 / EPSG:32636 | Longitude/latitude (storage, display) / UTM zone 36N in metres (measurement) |
@@ -318,5 +343,6 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | pgRouting | PostgreSQL extension for shortest / fastest path on a road network |
 | RAG | Retrieval-augmented generation: search documents, then answer from the passages found |
 | RRF | Reciprocal-rank fusion: merges the vector and keyword search rankings |
+| Support / confidence / lift | Support = share of all cells with every item; confidence = share of the antecedent's cells that also have the consequent; lift = confidence ÷ the consequent's overall frequency (> 1 = more than chance) |
 | Study area (منطقة الدراسة) | The area an analysis runs on: a locality, a clicked point with a radius, or a drawn polygon |
 | Saved result (⚡) | An answer reused from the answer cache instead of running the tools again |

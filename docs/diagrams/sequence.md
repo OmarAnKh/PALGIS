@@ -45,7 +45,7 @@ sequenceDiagram
         AC-->>AG: answer, view, tool log, session changes
         AG-->>API: saved answer + steps, marked "cached" (≈0.5 s, no tools, no big model)
     else not saved, or refresh
-        AG->>LLM: system prompt + last 4 turns + question + 18 tool schemas (gpt-oss-120b)
+        AG->>LLM: system prompt + last 4 turns + question + 19 tool schemas (gpt-oss-120b)
         Note over AG,LLM: if Groq refuses (rate limit), the whole step is run again<br/>once with gpt-oss-20b and a ⏳ notice is shown
         loop until the model gives its answer (max 6 tool calls)
             LLM-->>AG: tool call(s) with arguments + "reason"
@@ -109,4 +109,38 @@ sequenceDiagram
     end
     API-->>FE: one-page HTML (map, table, steps + reasons, sources)
     U->>FE: Print → Save as PDF
+```
+
+## 3. Spatial associations – `POST /api/associations/analyze`
+
+The Associations page does not use the LLM agent and needs no Groq key. The chat tool
+`spatial_associations` calls the same engine and links to this page. Results are never answer-cached.
+
+![Associations analysis](img/sequence_associations.png)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant FE as Associations page<br/>(React, in the browser)
+    participant API as Backend<br/>(FastAPI)
+    participant EN as Association engine<br/>(geo/association.py)
+    participant DB as PostGIS<br/>(business snapshot)
+
+    U->>FE: picks a study area, categories, cell size, optional target
+    FE->>API: POST /api/associations/analyze {categories, cell_size_m, target, thresholds}<br/>header X-Session-Id
+    API->>API: read this user's study area (400 if none)
+    API->>EN: analyze(area, categories, cell_size_m, target)
+    EN->>DB: open one REPEATABLE READ snapshot, 45 s timeout
+    EN->>DB: latest business_snapshot (data_required if missing or stale)
+    EN->>DB: clip area to coverage, build the metric grid, assign each point once
+    DB-->>EN: one basket of categories per cell (empty cells included)
+    EN->>EN: Apriori up to three categories, rules with support, confidence and lift
+    opt a target category was chosen
+        EN->>EN: candidate cells (match an antecedent, no mapped target in the cell)
+        EN->>DB: straight-line distance to the nearest mapped target
+    end
+    EN-->>API: cells, rules, candidates, category counts, snapshot metadata
+    API-->>FE: analysis JSON (not answer-cached)
+    FE-->>U: rules list, grid on the map, a selected rule and its candidates, CSV export
 ```

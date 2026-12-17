@@ -22,7 +22,12 @@ Source of truth for scope: `docs/` + the build prompt and `ERD-01 PalGIS Assista
        class, no traffic, one-way streets not considered — always say so. Since 2026-12-08 it also says routes ignore
    checkpoints and closures, Gaza ↔ West Bank routes are refused (networks not connected), and OSM in Gaza may be out of date.
    Official GeoMOLG layers (Ministry of Local Government) were added on 2026-12-10: only the rows of
-   `arcgis_server/layers.csv`. GeoMOLG also has parcels, checkpoints, settlements… — out of scope, do not add them.)
+   `arcgis_server/layers.csv`. GeoMOLG also has parcels, checkpoints, settlements… — out of scope, do not add them.
+   Spatial association analysis (Apriori co-occurrence rules + candidate areas for a new business) was added on
+   2026-12-17: `geo/association.py` + `geo/business_categories.py`, imported by `scripts/load_businesses.py` into the
+   `business_snapshots` / `business_points` tables; the Associations page + `/api/associations/*` + the
+   `spatial_associations` tool. A separate engine (no LLM, no Groq); evidence of mapped OSM co-occurrence only
+   (never demand or profit), never answer-cached, snapshot kept separate from the request caches.)
 8. **No secrets in code.** `GROQ_API_KEY`, `GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD` and `GEOMOLG_TOKEN` live only in `.env` (git-ignored).
 9. Don't hard-code tool names of external MCP servers without checking them (`scripts/check_servers.py`).
 10. The app must keep running if OSM, ArcGIS or Groq fails — return a clear message (in the user's language), never crash.
@@ -37,9 +42,10 @@ frontend/ (React + TypeScript + Vite + Tailwind v4 + shadcn/ui; Leaflet map + Ge
   └─ HTTP /api ─ backend/main.py (FastAPI; sessions by X-Session-Id header; serves frontend/dist at /)
        └─ agent/agent.py  PalGISAgent: ChatGroq + LangChain create_agent (max 6 tool calls)
        ├─ agent/mcp_hub.py   starts the 4 MCP servers once (stdio), keeps sessions open on a background loop
-       ├─ agent/tools.py     analysis tools the LLM calls: set_study_area, find_facilities,
+       ├─ agent/tools.py     analysis tools the LLM calls: set_study_area, spatial_associations, find_facilities,
        │                     nearest_facilities, coverage_gap, built_up, buildings_near_road, fastest_route,
        │                     facility_rates, locality_report, search_documents, geomolg_at_point, geomolg_in_area
+       ├─ geo/association.py  spatial association engine (Apriori baskets in PostGIS); categories in geo/business_categories.py
        ├─ agent/osm_data.py  facilities from OSM MCP `search_category` + geo/osm_fallback.py (areas), cached
        ├─ agent/built_data.py buildings + roads from Overpass (geo/osm_fallback.py), cached in PostGIS
        └─ PCBS MCP tools bound directly (wrapped for logging)
@@ -52,7 +58,8 @@ geo/helpers.py  geometry as SQL in PostgreSQL + PostGIS (geo/db.py: connection +
 geo/routing.py  fastest route: roads cut into pieces (road_edges/road_nodes, built once per download), pgr_dijkstra
 db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compose, host port 5433); tables boundaries,
                 osm_fetch, facilities (+ view facilities_latest), feature_fetch, buildings, roads, road_edges, road_nodes,
-                master_plan (GeoMOLG master-plan offline fallback, loaded by scripts/load_master_plan.py)
+                master_plan (GeoMOLG master-plan offline fallback, loaded by scripts/load_master_plan.py),
+                business_snapshots + business_points (association-analysis OSM snapshot, loaded by scripts/load_businesses.py)
                 (don't switch to the pgrouting/pgrouting image: it has PostGIS 3.5 and cannot open the 3.6 data volume)
 ```
 - Per-user state: `agent/session.py` (`Session`: study area, last distances, route points A/B set with the map's route
@@ -100,11 +107,13 @@ docker compose run --rm app python -m scripts.check_servers  # PostGIS check, MC
 docker compose run --rm app python -m scripts.download_documents  # download MoLG PDFs + build the index
 docker compose run --rm app python -m geo.db [--clear-cache] # database status / clear cached OSM data
 docker compose run --rm app python -m agent.cli "سؤال"        # CLI
-docker compose run --rm app python -m scripts.run_eval       # 48 test questions -> tests/results.csv
+docker compose run --rm app python -m scripts.run_eval       # 50 test questions -> tests/results.csv
 docker compose run --rm app python -m docs_server.build_index
 docker compose run --rm app python -m scripts.calibrate_docs # pick DOCS_MIN_SIMILARITY
 docker compose run --rm app python -m pcbs_server.prepare_data
 docker compose run --rm app python -m scripts.load_master_plan  # load cache/master_plan.gpkg -> master_plan (GeoMOLG offline fallback)
+docker compose run --rm app python -m scripts.load_businesses    # import OSM category snapshot -> business_snapshots/business_points (Associations page)
+docker compose run --rm app python -m scripts.evaluate_associations --locality-key 301810 --target hairdressers  # west/east holdout audit
 ```
 Local (no Docker) needs **Python 3.13** (osm-mcp-server requires it) and the database: `docker compose up -d db`
 (`DATABASE_URL` in `.env`). Run scripts as modules from the repo root.
@@ -172,7 +181,7 @@ Health gap 1,000 m · schools 500 m · population = 2026 (latest year of the PCB
   «Reply language»); code, comments, docstrings and the system prompt in English.
 - MCP tool docstrings: English + one Arabic example (the LLM reads them to choose tools). Keep them short.
 - PCBS tools return `{"status": "ok", "value", "unit", "year", "data_type", "geography", "source_title", "source_url"}` or `{"status": "not_available", "reason", "suggestion"}`.
-- After changing code, run `pytest`. After changing prompts or tools, run `scripts.run_eval` (target: correct tool ≥ 85%, 41/48). Fill `qgis_expected` in
+- After changing code, run `pytest`. After changing prompts or tools, run `scripts.run_eval` (target: correct tool ≥ 85%). Fill `qgis_expected` in
   tests/test_questions.csv from QGIS (same area, measured in EPSG:32636) and compare it with the answers in results.csv.
 
 ## Ownership (ERD)
