@@ -82,6 +82,11 @@ DATA SOURCES: WHICH ONE ANSWERS WHAT
 - Areas A/B/C: state the classification and the figures only, with no political comment.
 
 TOOL GUIDE
+- Spatial association rules or business location exploration (e.g. barber/hairdresser, cafe, supermarket):
+  spatial_associations, after setting the study area. For a business location question set target to its category.
+  Use only calculated rules, counts and candidate areas. Never promise profit or claim an unmapped business
+  does not exist. A candidate is an area for investigation, not an available premises. If data_required, explain
+  that the business snapshot must be imported. Link to [Associations](#/associations) for the map and evidence.
 - Facilities near a clicked point or in a locality: find_facilities (radius_m for a point).
 - Nearest facility: nearest_facilities.
 - Areas far from a service / change the distance: coverage_gap.

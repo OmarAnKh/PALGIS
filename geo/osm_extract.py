@@ -113,7 +113,13 @@ def _osm_id(feature: dict) -> str | None:
 def facilities(facility_type: str) -> list[dict]:
     """Facilities of one type in the Palestine box, like osm_fallback.fetch_facilities: nodes as points,
     ways and relations as the centre of their bounding box (Overpass `out center`) with 'bounds'."""
-    tags = FACILITY_TAGS[facility_type]
+    points = category_points(facility_type, FACILITY_TAGS[facility_type])
+    # Keep the existing facility API stable; only business analysis retains tags.
+    return [{k: v for k, v in point.items() if k != "tags"} for point in points]
+
+
+def category_points(facility_type: str, tags: list[tuple[str, str]]) -> list[dict]:
+    """Extract a category, retaining original tags for analysis and inspection."""
     filters = [f"nwr/{k}={v}" for k, v in tags]
     out = []
     for f in _features(facility_type, filters, _palestine_box()):
@@ -124,7 +130,8 @@ def facilities(facility_type: str) -> list[dict]:
         lons, lats = zip(*_points(f["geometry"]))
         facility = {"name": props.get("name:ar") or props.get("name", ""), "name_en": props.get("name:en", ""),
                     "type": facility_type, "subtype": subtype,
-                    "lat": (min(lats) + max(lats)) / 2, "lon": (min(lons) + max(lons)) / 2, "osm_id": osm_id}
+                    "lat": (min(lats) + max(lats)) / 2, "lon": (min(lons) + max(lons)) / 2,
+                    "osm_id": osm_id, "tags": props}
         if not osm_id.startswith("node/"):
             facility["bounds"] = [min(lats), min(lons), max(lats), max(lons)]
         out.append(facility)

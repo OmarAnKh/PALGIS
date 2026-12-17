@@ -28,6 +28,38 @@ def test_meta_lists_localities_and_servers(client):
     assert set(meta["facility_types"]) == {"schools", "health", "pharmacies", "parks"}
 
 
+def test_association_catalogue_and_validation(client):
+    categories = client.get('/api/associations/categories').json()['categories']
+    assert any(c['key'] == 'hairdressers' and c['name_ar'] and c['name_en'] for c in categories)
+    body = {'categories': ['cafes', 'hairdressers']}
+    assert client.post('/api/associations/analyze', json=body).status_code == 422
+    headers = {'X-Session-Id': 'association-no-area'}
+    assert client.post('/api/associations/analyze', json=body, headers=headers).status_code == 400
+    assert client.post('/api/associations/analyze', json={**body, 'cell_size_m': 0}, headers=headers).status_code == 422
+
+
+def test_association_endpoint_uses_selected_area(client, monkeypatch):
+    from backend.sessions import get_user
+    headers = {'X-Session-Id': 'association-selected-area'}
+    user = get_user(headers['X-Session-Id'])
+    geometry = {'type': 'Polygon', 'coordinates': [[[35.1, 31.9], [35.2, 31.9], [35.2, 32], [35.1, 31.9]]]}
+    user.session.study_area = {'kind': 'polygon', 'geometry': geometry, 'name': 'اختبار',
+                               'name_en': 'Test', 'point': (31.9, 35.1), 'radius_m': None,
+                               'bbox': (31.9, 35.1, 32, 35.2), 'approximate': False, 'source': 'drawn'}
+    seen = {}
+
+    def fake(area, **options):
+        seen.update(geometry=area, options=options)
+        return {'status': 'data_required', 'load_command': 'import'}
+
+    monkeypatch.setattr('backend.main.association.analyze', fake)
+    response = client.post('/api/associations/analyze', json={'categories': ['cafes', 'hairdressers'],
+                           'target': 'hairdressers'}, headers=headers)
+    assert response.status_code == 200
+    assert seen['geometry'] == geometry and seen['options']['target'] == 'hairdressers'
+    assert response.json()['study_area']['name_en'] == 'Test'
+
+
 def test_status_lists_servers_database_and_models(client):
     status = client.get("/api/status").json()
     assert status["servers"]["pcbs"] == "ok" and status["servers"]["osm"] == "disabled"

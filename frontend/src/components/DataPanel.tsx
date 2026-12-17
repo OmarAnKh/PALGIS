@@ -24,6 +24,7 @@ export default function DataPanel({ view, localities }: { view: View; localities
   const stats = view.stats?.length ? describeStats(view.stats, t, lang, localities) : null
   return (
     <div className="data-panel">
+      {view.association && <div className="card"><a className="link-button" href="#/associations">{t('assocOpen')}</a></div>}
       {table && <DataTable data={table} />}
       {stats && <DataTable data={stats} />}
       {view.chart && view.chart.rows.length > 0 && <ChartCard chart={view.chart} localities={localities} />}

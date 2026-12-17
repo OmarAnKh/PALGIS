@@ -9,6 +9,10 @@ Keys are the names used in S.log.add / log(...) in agent/tools.py, and the MCP t
 """
 
 REASONS = {
+    "spatial_associations": {
+        "step_ar": "تحليل الارتباط المكاني", "step_en": "Analyze spatial associations",
+        "ar": "لاكتشاف فئات الأنشطة المسجّلة التي تتواجد معاً واستكشاف مناطق تطابق هذه الأنماط.",
+        "en": "To find mapped categories that occur together and explore areas matching those patterns."},
     # ---- PCBS (official statistics)
     "find_locality": {
         "step_ar": "البحث عن التجمع في قائمة الجهاز المركزي للإحصاء", "step_en": "Find the locality in the PCBS list",

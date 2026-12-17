@@ -23,6 +23,7 @@ from datetime import date
 from typing import Literal
 
 from langchain_core.tools import tool
+from psycopg.errors import QueryCanceled
 
 from agent import built_data, osm_data, step_cache
 from agent.mcp_hub import MCPHub, ServerUnavailable
@@ -30,7 +31,8 @@ from agent.osm_data import DEFAULT_GAP_M
 from agent.session import Session
 from arcgis_server import geomolg
 from common.text import normalize
-from geo import db, helpers, palestine, routing
+from geo import association, db, helpers, palestine, routing
+from geo.business_categories import CATEGORIES
 
 FacilityType = Literal["schools", "health", "pharmacies", "parks"]
 # GeoMOLG layer keys (the rows of arcgis_server/layers.csv; a test checks they match)
@@ -884,7 +886,44 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                                 "Say that no data were found, not that there is nothing.")
         return dumps(reply)
 
-    return [set_study_area, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
+    @tool
+    async def spatial_associations(categories: list[str] | None = None, target: str | None = None,
+                                   cell_size_m: int = 500) -> str:
+        """Discover spatial association rules or explore locations for a target business.
+        Categories: schools, health, pharmacies, parks, hairdressers (includes salons), cafes,
+        restaurants, supermarkets, convenience, bakeries, banks, clothes. target must be one
+        of the selected categories; omit for discovery. Cell size: 250, 500 or 1000 metres.
+        Example: «اكتشف الارتباطات بين الأنشطة واقترح مناطق لصالون حلاقة».
+        Uses an imported OSM snapshot, not live business success or demand data.
+        """
+        if not S.study_area:
+            return dumps(need_area())
+        selected = categories if categories is not None else list(CATEGORIES)
+        started = time.time()
+        try:
+            result = await asyncio.to_thread(association.analyze, S.study_area["geometry"],
+                                             selected, cell_size_m, target=target)
+        except QueryCanceled:
+            return dumps({"status": "not_available", "message":
+                          "Analysis timed out; reduce the area or categories / انتهت مهلة التحليل؛ قلّل المنطقة أو الفئات"})
+        except (ValueError, db.DatabaseUnavailable) as error:
+            return dumps({"status": "not_available", "message": str(error)})
+        result["study_area"] = S.study_area.copy()
+        S.view["association"] = result
+        summary = {k: v for k, v in result.items() if k not in ("cells", "rules", "candidates", "study_area")}
+        summary.update({"rule_count": len(result.get("rules", [])),
+                        "rules": result.get("rules", [])[:12],
+                        "candidate_cell_count": len(result.get("candidates", [])),
+                        "note": "Mapped OSM co-occurrence only; not causation, demand or profitability. "
+                                "Missing mapped businesses may reflect incomplete mapping. Hairdressers include salons. "
+                                "Density and grid placement affect rules. Download time is not survey time. "
+                                "The full map and evidence are available on the Associations page. "
+                                + (GAZA_OSM_NOTE if in_gaza(S.study_area) else "")})
+        log("helpers", "spatial_associations", {"categories": selected, "target": target,
+                                              "cell_size_m": cell_size_m}, summary, started)
+        return dumps(summary)
+
+    return [set_study_area, spatial_associations, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
             fastest_route, facility_rates,
             locality_report, search_documents, geomolg_at_point, geomolg_in_area]
 

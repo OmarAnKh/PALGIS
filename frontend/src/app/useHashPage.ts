@@ -3,8 +3,8 @@
 // without a router library and without any change to the backend.
 import { useEffect, useState } from 'react'
 
-export type Page = 'assistant' | 'report' | 'documents'
-export const PAGES: Page[] = ['assistant', 'report', 'documents']
+export type Page = 'assistant' | 'associations' | 'report' | 'documents'
+export const PAGES: Page[] = ['assistant', 'associations', 'report', 'documents']
 
 function pageFromHash(): Page {
   const name = window.location.hash.replace(/^#\/?/, '')

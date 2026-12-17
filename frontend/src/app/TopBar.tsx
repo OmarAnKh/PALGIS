@@ -2,7 +2,7 @@
 //   logo and name · page switcher · study area · PCBS data-limits box · sample-data badge · status dot · language
 // Wide screens: one row. Narrow screens (< 768 px): the page switcher moves to a second row.
 import type { ComponentType } from 'react'
-import { FileText, Languages, Library, MessagesSquare } from 'lucide-react'
+import { FileText, Languages, Library, MessagesSquare, Network } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useI18n, type TextKey } from '../i18n'
@@ -15,6 +15,7 @@ import Logo from './Logo'
 import { pageHref, PAGES, type Page } from './useHashPage'
 
 const PAGE_INFO: Record<Page, { label: TextKey; icon: ComponentType<{ className?: string }> }> = {
+  associations: { label: 'pageAssociations', icon: Network },
   assistant: { label: 'pageAssistant', icon: MessagesSquare },
   report: { label: 'pageReport', icon: FileText },
   documents: { label: 'pageDocuments', icon: Library },
@@ -63,14 +64,14 @@ export default function TopBar({ page, studyArea, sampleData }: Props) {
 function PageSwitcher({ current, className }: { current: Page; className?: string }) {
   const { t } = useI18n()
   return (
-    <nav aria-label={t('pagesLabel')} className={cn('gap-1 rounded-lg bg-muted p-1', className)}>
+    <nav aria-label={t('pagesLabel')} className={cn('gap-1 overflow-x-auto rounded-lg bg-muted p-1', className)}>
       {PAGES.map((page) => {
         const { label, icon: Icon } = PAGE_INFO[page]
         const active = page === current
         return (
           <a key={page} href={pageHref(page)} aria-current={active ? 'page' : undefined}
              className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium',
-                           'whitespace-nowrap transition-colors',
+                           'whitespace-nowrap transition-colors max-sm:px-2 max-sm:text-xs',
                            active ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
             <Icon className="size-4" aria-hidden />
             {t(label)}

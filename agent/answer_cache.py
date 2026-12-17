@@ -35,11 +35,11 @@ from agent.prompts import SYSTEM_PROMPT
 from common.text import normalize
 from geo import db
 
-CACHE_VERSION = "4"   # 2: map selection in the key unless it is the named place; 3: "asks" in the key;
+CACHE_VERSION = "5"   # 5: spatial association tools; imported business snapshots are never answer-cached.
 #                       4: GeoMOLG layers (landuse questions keyed by their text)
 MAX_AGE_DAYS = 7
 ROOT = Path(__file__).resolve().parent.parent
-TASKS = ("facilities", "nearest", "coverage_gap", "site_selection", "rates", "population", "population_change",
+TASKS = ("association", "facilities", "nearest", "coverage_gap", "site_selection", "rates", "population", "population_change",
          "census", "enrolment", "built_up", "buildings_near_road", "route", "documents", "report", "landuse",
          "data_list", "other")
 # WHAT the question asks about its task: «حدد صيدليات نابلس» (list) is not «كم صيدلية في نابلس» (count)
@@ -68,6 +68,7 @@ Return ONLY this JSON object:
  "uses_map": true if it is about "this point", "here", the clicked point, the drawn area, the route points
              set on the map, or the current study area without naming a place; else false,
  "route_to": "facility type or place name the route goes to, else empty"}
+Task "association" = spatial co-occurrence rules or locations for businesses such as hairdressers, cafes or shops.
 Task "site_selection" (asks "where_to_build") = the best place to build or open a NEW facility; "facilities" =
 the existing mapped facilities (asks "list" to show them, "count" for how many). "documents" = building rules and
 regulations (setbacks, building ratios, floors, licences, permitted uses, parking); "landuse" = official Ministry
@@ -137,7 +138,7 @@ def key_for(meaning: dict, S, question: str = "") -> str | None:
     Rules/document questions are keyed by their normalized TEXT, not by the model's topic words: these
     words vary, and «سكن أ» vs «سكن ب» must never share a key. So only a repeat of the same question hits."""
     task = meaning.get("task")
-    if task == "other":
+    if task in ("other", "association"):
         return None
     places, all_resolved = [], True
     for name in meaning.get("places") or []:
@@ -208,6 +209,8 @@ def lookup(key: str, version: str) -> dict | None:
 
 
 def worth_saving(result: dict, error_messages: list[str]) -> bool:
+    if result.get("view", {}).get("association"):
+        return False   # imported snapshot version is separate from the general answer cache
     answer = (result.get("answer") or "").strip()
     # An answer of the fallback model (notice "⏳ … usage limit") IS saved: its numbers come from the same
     # tools. With Groq's free tier the main model is often over its per-minute limit, so most answers do.

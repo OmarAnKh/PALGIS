@@ -1,6 +1,7 @@
 // Every backend endpoint the app uses, as one typed function each (see backend/main.py).
 import type { AppState, DocumentInfo, Lang, Meta, RoutePoints, SystemStatus } from '../types'
 import { call } from './client'
+import type { AssociationOptions, AssociationResult, Category } from '../features/associations/types'
 
 export { ApiError, errorMessage, sessionId } from './client'
 
@@ -10,6 +11,9 @@ const ANSWER_TIMEOUT_MS = 200_000
 const REPORT_TIMEOUT_MS = 180_000
 
 export const api = {
+  associationCategories: () => call<{ categories: Category[] }>('GET', '/associations/categories'),
+  analyzeAssociations: (body: AssociationOptions, signal?: AbortSignal) =>
+    call<AssociationResult>('POST', '/associations/analyze', { body, signal, timeoutMs: 60_000 }),
   meta: () => call<Meta>('GET', '/meta'),
   status: () => call<SystemStatus>('GET', '/status', { timeoutMs: 10_000 }),
   state: () => call<AppState>('GET', '/state'),

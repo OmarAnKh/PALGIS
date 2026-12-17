@@ -149,6 +149,30 @@ CREATE TABLE IF NOT EXISTS master_plan (
 );
 CREATE INDEX IF NOT EXISTS master_plan_geom_idx ON master_plan USING gist (geom);
 
+-- Complete category snapshots for association analysis (independent of request caches).
+CREATE TABLE IF NOT EXISTS business_snapshots (
+    id bigserial PRIMARY KEY,
+    downloaded_at timestamptz NOT NULL,
+    imported_at timestamptz NOT NULL DEFAULT now(),
+    source text NOT NULL,
+    catalog_version integer NOT NULL,
+    categories text[] NOT NULL,
+    coverage geometry(MultiPolygon, 4326) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS business_points (
+    snapshot_id bigint NOT NULL REFERENCES business_snapshots ON DELETE CASCADE,
+    osm_id text NOT NULL,
+    category text NOT NULL,
+    name text,
+    name_en text,
+    tags jsonb NOT NULL,
+    geom geometry(Point, 4326) NOT NULL,
+    PRIMARY KEY (snapshot_id, osm_id, category)
+);
+CREATE INDEX IF NOT EXISTS business_points_geom_idx ON business_points USING gist (geom);
+CREATE INDEX IF NOT EXISTS business_points_metric_idx ON business_points USING gist (ST_Transform(geom, 32636));
+CREATE INDEX IF NOT EXISTS business_points_category_idx ON business_points (snapshot_id, category);
+
 -- Saved answers (agent/answer_cache.py): one row per question MEANING, shared by all users, 7 days.
 -- Saved heavy steps (agent/step_cache.py): coverage gap, built-up, buildings near road, fastest route.
 -- Both are cleared by --clear-cache and are not part of the seed.

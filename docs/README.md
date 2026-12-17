@@ -3,6 +3,7 @@
 | Document | For | What is in it |
 |---|---|---|
 | [User guide](user_guide.md) | Planners, anyone using the app | The screen, choosing an area, what to ask, reading answers, reports, limits |
+| [Spatial associations](spatial_associations.md) | Students and analysts | Import business categories, discover rules and explore candidate areas |
 | [Setup guide](setup_guide.md) | Anyone installing it | Docker or local install, troubleshooting, QGIS, demo checklist |
 | [System design](system_design.md) | Team, reviewers, the committee | Goals, constraints, context, architecture, request flow, concepts, decisions, quality, risks, glossary |
 | [Reference](reference.md) | Developers (look things up) | The 18 tools, MCP servers, HTTP API, database tables, data files, settings, commands, defaults |

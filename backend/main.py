@@ -23,6 +23,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from psycopg.errors import QueryCanceled
 
 from agent.agent import PalGISAgent
 from agent.mcp_hub import MCPHub, ServerUnavailable
@@ -32,7 +33,8 @@ from agent.tools import build_local_tools
 from backend import ai_report, answer_report
 from backend import report as report_page
 from backend.sessions import SESSION_ID, UserState, area_json, get_user, state_json
-from geo import db, helpers, routing
+from geo import association, db, helpers, routing
+from geo.business_categories import catalogue
 from geo.db import DatabaseUnavailable
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -128,6 +130,39 @@ class RoutePointsBody(BaseModel):
 
 class ReportBody(BaseModel):
     language: Language = "ar"
+
+
+class AssociationBody(BaseModel):
+    categories: list[str] = Field(min_length=2, max_length=12)
+    cell_size_m: Literal[250, 500, 1000] = 500
+    grid_shift: Literal[0, 0.5] = 0
+    min_support: float = Field(default=0.05, gt=0, le=1)
+    min_confidence: float = Field(default=0.6, ge=0, le=1)
+    min_lift: float = Field(default=1.1, ge=0, le=100)
+    min_count: int = Field(default=5, ge=2, le=5000)
+    target: str | None = None
+
+
+@app.get("/api/associations/categories")
+def association_categories():
+    return {"categories": catalogue()}
+
+
+@app.post("/api/associations/analyze")
+def association_analysis(body: AssociationBody, user: UserState = Depends(current_user)):
+    with user.lock:
+        area = copy.deepcopy(user.session.study_area)
+    if not area:
+        raise HTTPException(400, "Select a study area first / اختر منطقة الدراسة أولاً")
+    try:
+        result = association.analyze(area["geometry"], **body.model_dump())
+    except QueryCanceled as error:
+        raise HTTPException(400, "Analysis timed out; reduce the area or categories / "
+                            "انتهت مهلة التحليل؛ قلّل المنطقة أو الفئات") from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    result["study_area"] = area_json(area)
+    return result
 
 
 # ------------------------------------------------------------------ data for the app

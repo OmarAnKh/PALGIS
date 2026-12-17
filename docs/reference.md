@@ -11,7 +11,7 @@ Contents: [Tools](#1-tools-the-model-can-call) · [MCP servers](#2-mcp-servers) 
 
 ## 1. Tools the model can call
 
-18 tools in total: 12 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
+19 tools in total: 13 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
 this step is needed).
 
 **Analysis tools** (`agent/tools.py`)
@@ -19,6 +19,7 @@ this step is needed).
 | Tool | Inputs | What it does |
 |---|---|---|
 | `set_study_area` | `locality_name` | Sets the study area to a locality (OSM outline, or an approximate 2 km circle) |
+| `spatial_associations` | `categories?`, `target?`, `cell_size_m=500` | Apriori spatial co-occurrence rules and optional candidate areas from the imported OSM business snapshot; full evidence on the Associations page |
 | `find_facilities` | `facility_type`, `radius_m?` | Lists and counts mapped facilities in the study area, draws them |
 | `nearest_facilities` | `facility_type`, `n=3` | The n nearest facilities to the clicked point (or the locality centre), straight-line metres |
 | `coverage_gap` | `facility_type?`, `distance_m?` | Parts of the area farther than the distance from every facility: dunams and %, drawn in red |

@@ -57,6 +57,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--only", nargs="*")
     p.add_argument("--model")
+    p.add_argument("--output", type=Path, default=RESULTS,
+                   help="Results CSV path (use cache/ for focused development runs)")
     args = p.parse_args()
     if args.model:
         os.environ["GROQ_MODEL"] = args.model
@@ -93,12 +95,13 @@ def main():
         print(f"    tools: {called} -> {'OK' if tool_ok else 'CHECK'} ({results[-1]['duration_s']} s)")
         time.sleep(PAUSE_S)
 
-    with open(RESULTS, "w", encoding="utf-8-sig", newline="") as f:
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with open(args.output, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(results[0]))
         w.writeheader()
         w.writerows(results)
     ok = sum(r["expected_tool_used"] == "yes" for r in results)
-    print(f"\nCorrect tool: {ok}/{len(results)} (target: at least 85%). Saved {RESULTS}")
+    print(f"\nCorrect tool: {ok}/{len(results)} (target: at least 85%). Saved {args.output}")
 
 
 if __name__ == "__main__":

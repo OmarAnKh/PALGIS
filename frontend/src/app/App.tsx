@@ -14,6 +14,7 @@ import { useHashPage } from './useHashPage'
 
 const ReportPage = lazy(() => import('../components/ReportPage'))
 const DocumentsPage = lazy(() => import('../components/DocumentsPage'))
+const AssociationsPage = lazy(() => import('../features/associations/AssociationsPage'))
 
 export default function App() {
   const { t } = useI18n()
@@ -46,6 +47,12 @@ export default function App() {
             <AssistantPage conversation={conversation} meta={meta.data} onShowReport={(id) => { setAnswerId(id); goTo('report') }} />
           )}
           <Suspense fallback={<PageSkeleton />}>
+            {page === 'associations' && (
+              <AssociationsPage key={JSON.stringify(state?.study_area?.geometry)} area={state?.study_area ?? null}
+                                initialResult={JSON.stringify(state?.view.association?.study_area.geometry) === JSON.stringify(state?.study_area?.geometry)
+                                  ? state?.view.association : undefined}
+                                onChooseArea={() => goTo('assistant')} />
+            )}
             {page === 'report' && state && (
               <div className="legacy p-4">
                 <ReportPage hasReport={state.has_report} answerId={answerId} version={conversation.version}

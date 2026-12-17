@@ -216,6 +216,7 @@ export interface Message {
 }
 
 export interface View {
+  association?: import('./features/associations/types').AssociationResult
   layers?: Layer[]
   table?: Table
   chart?: Chart
