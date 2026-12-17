@@ -12,3 +12,9 @@ frontend/dist/
 
 # old backups, not part of the project
 _to_delete/
+
+# Presentation working files; keep only the final deck.
+/presentation-update/*
+!/presentation-update/output/
+/presentation-update/output/*
+!/presentation-update/output/PalGIS Assistant - Updated with Spatial Association Rules.pptx
