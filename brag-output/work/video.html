@@ -1,0 +1,448 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/600.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-kufi-arabic/600.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-kufi-arabic/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-mono/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-naskh-arabic/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-naskh-arabic/700.css">
+<script src="data.js"></script>
+<style>
+:root{--bg:#f5f7fa;--fg:#172033;--primary:#1f5fbf;--muted:#526075;--border:#dde3eb;--accent:#e8f0fb;
+  --health:#d32f2f;--gap:#d62728;--b50:#eef4fc;--b100:#d9e6f8;--b200:#b5cdf1;--b300:#85ade6;--b400:#4f86d6;--b700:#1a4e9e;--b800:#17417f;--b900:#143766}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;overflow:hidden;background:#0d2447;font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;color:#fff;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+#stage{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse 120% 90% at 50% 45%,#17417f 0%,#122f5c 45%,#0b1f3d 100%)}
+#dark{position:absolute;inset:0}
+.vig{position:absolute;inset:0;background:radial-gradient(ellipse 60% 45% at 50% 50%,rgba(11,31,61,.82) 0%,rgba(11,31,61,.35) 60%,rgba(11,31,61,0) 100%)}
+.heading{font-family:"Noto Kufi Arabic","IBM Plex Sans Arabic",sans-serif}
+.en{font-family:"IBM Plex Sans Arabic",sans-serif;letter-spacing:-.01em}
+.mono{font-family:"IBM Plex Mono",monospace}
+#hook{left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#hook .eyebrow{font-size:26px;letter-spacing:.32em;color:var(--b300);margin-bottom:26px}
+#hook h1{font-size:112px;font-weight:700;line-height:1.05;letter-spacing:-.025em}
+#hook h1 span{display:inline-block;margin:0 .14em}
+#reveal{left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#reveal svg{width:190px;height:190px;filter:drop-shadow(0 18px 40px rgba(0,0,0,.35))}
+#reveal .name{font-size:104px;font-weight:700;margin-top:30px;letter-spacing:-.025em}
+#reveal .tag{font-size:44px;color:var(--b100);margin-top:6px;font-weight:500}
+#reveal .ar{font-size:34px;color:var(--b300);margin-top:18px;font-weight:500}
+/* caption band */
+#cap{left:100px;top:34px;height:130px;width:1720px}
+.capItem{position:absolute;left:0;top:0}
+.capItem .t{font-size:66px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.capItem .s{font-size:30px;color:var(--b200);margin-top:4px;font-weight:500}
+#steps{right:0;top:22px;display:flex;gap:14px}
+#steps div{font-size:22px;padding:8px 16px;border-radius:999px;border:1.5px solid rgba(181,205,241,.35);color:var(--b200)}
+#steps div.on{background:#fff;color:var(--b800);border-color:#fff;font-weight:600}
+/* app window */
+#app{left:100px;top:186px;width:1720px;height:860px;border-radius:20px;overflow:hidden;background:var(--bg);color:var(--fg);
+  box-shadow:0 40px 90px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.06)}
+#top{height:64px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 22px;direction:rtl;gap:14px}
+#top .ttl{font-family:"Noto Kufi Arabic";font-weight:700;font-size:19px;color:var(--fg);direction:ltr}
+#top .sub{font-size:14px;color:var(--muted)}
+#top nav{display:flex;gap:4px;margin-inline-start:28px}
+#top nav span{font-size:16px;padding:8px 16px;border-radius:9px;color:var(--muted);font-weight:500}
+#top nav span.on{background:var(--accent);color:var(--b800);font-weight:600}
+#top .chip{margin-inline-start:auto;font-size:14px;padding:6px 12px;border-radius:999px;background:var(--b50);color:var(--b800);border:1px solid var(--b100)}
+#top .lang{font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--border);color:var(--fg)}
+#top .dot{width:9px;height:9px;border-radius:50%;background:#16a34a}
+#body{position:absolute;top:64px;left:0;right:0;bottom:0}
+#chat{position:absolute;right:0;top:0;bottom:0;width:580px;background:#fff;border-left:1px solid var(--border);direction:rtl;overflow:hidden}
+#chat .msgs{position:absolute;inset:0 0 86px 0;padding:26px 26px}
+.thread{position:absolute;inset:26px 26px auto 26px}
+.ub{background:var(--primary);color:#fff;border-radius:16px 16px 4px 16px;padding:14px 18px;font-size:21px;line-height:1.6;max-width:470px;margin-inline-start:0;width:fit-content;font-weight:500}
+.ab{margin-top:18px;background:#fff;border:1px solid var(--border);border-radius:16px 16px 16px 4px;padding:16px 18px;font-size:19px;line-height:1.75;color:var(--fg);box-shadow:0 1px 2px rgba(23,32,51,.05)}
+.ab b{color:var(--b800)}
+.how{margin-top:16px;font-size:15px;color:var(--muted);font-weight:600}
+.tools{display:flex;gap:8px;margin-top:8px;direction:ltr;justify-content:flex-end}
+.tool{font-family:"IBM Plex Mono";font-size:15px;padding:6px 11px;border-radius:8px;background:var(--b50);border:1px solid var(--b100);color:var(--b800)}
+.tool i{font-style:normal;color:#16a34a;margin-right:6px}
+.cite{margin-top:12px;font-size:16px;line-height:1.6;padding:10px 12px;border-radius:10px;background:#fbfcfe;border:1px dashed var(--b300);color:var(--b800)}
+#input{position:absolute;left:22px;right:22px;bottom:18px;height:56px;border:1.5px solid var(--border);border-radius:14px;display:flex;align-items:center;padding:0 16px;font-size:18px;color:#8a95a8;gap:10px}
+#input .send{margin-inline-start:auto;background:var(--primary);color:#fff;border-radius:10px;padding:7px 16px;font-size:16px;font-weight:600}
+.caret{display:inline-block;width:2px;height:1.1em;background:#fff;vertical-align:-0.2em;margin-inline-start:2px}
+#mapP{position:absolute;left:0;top:0;bottom:0;right:580px;background:#eef2f6;overflow:hidden}
+#mapP svg{position:absolute;inset:0;width:100%;height:100%}
+.card{position:absolute;left:34px;top:34px;width:450px;background:rgba(255,255,255,.97);border-radius:18px;padding:26px 28px;box-shadow:0 18px 40px rgba(23,32,51,.16);border:1px solid var(--border);color:var(--fg)}
+.card .big{font-size:104px;font-weight:700;line-height:1;letter-spacing:-.03em}
+.card .big2{font-size:66px;font-weight:700;line-height:1.05;letter-spacing:-.02em;color:var(--b700)}
+.card .lbl{font-size:27px;line-height:1.35;margin-top:12px;font-weight:500}
+.card .meta{font-size:17px;color:var(--muted);margin-top:14px;font-family:"IBM Plex Mono"}
+.legend{position:absolute;left:34px;bottom:30px;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 14px;display:flex;gap:18px;font-size:16px;border:1px solid var(--border);direction:rtl}
+.legend span{display:flex;align-items:center;gap:7px}
+.sw{width:14px;height:14px;border-radius:4px;display:inline-block}
+#docP{position:absolute;left:0;top:0;bottom:0;right:580px;background:#eef2f6;padding:40px;display:flex;align-items:center}
+.doc{background:#fff;border-radius:16px;border:1px solid var(--border);box-shadow:0 10px 30px rgba(23,32,51,.08);padding:34px 38px 38px;direction:rtl;width:100%}
+.doc .dh{display:flex;align-items:center;gap:12px;font-size:16px;color:var(--muted)}
+.doc .dh b{font-family:"Noto Kufi Arabic";color:var(--fg);font-size:22px}
+.doc .pg{margin-inline-start:auto;font-family:"IBM Plex Mono";font-size:15px;padding:4px 10px;border-radius:7px;background:var(--b50);color:var(--b800)}
+table{width:100%;border-collapse:collapse;margin-top:26px;font-size:24px}
+td,th{border:1px solid var(--border);padding:12px 14px;text-align:center}
+th{background:#f3f6fa;font-weight:600;color:var(--muted);font-size:17px}
+tr.hl td{background:#fff6d6;font-weight:700;color:var(--fg)}
+tr.dim td{color:#9aa5b6;filter:blur(4px)}
+.tiles{display:flex;gap:18px;margin-top:30px;direction:ltr}
+.tile{flex:1;border-radius:16px;background:var(--b50);border:1px solid var(--b100);padding:20px 22px}
+.tile .v{font-size:76px;font-weight:700;color:var(--b800);line-height:1;letter-spacing:-.02em}
+.tile .v small{font-size:36px;margin-left:6px}
+.tile .k{font-size:26px;color:var(--fg);margin-top:8px;font-weight:600}
+.tile .ka{font-size:18px;color:var(--muted)}
+#repP{position:absolute;inset:0;background:#e9eef5;overflow:hidden}
+#repBar{position:absolute;top:20px;right:28px;display:flex;gap:10px;direction:rtl}
+#repBar span{font-size:17px;padding:9px 16px;border-radius:10px;background:#fff;border:1px solid var(--border);color:var(--fg);font-weight:500}
+#repBar span.pr{background:var(--primary);color:#fff;border-color:var(--primary)}
+#paperWrap{position:absolute;top:84px;right:150px;width:868px;bottom:0;overflow:hidden;border-radius:6px 6px 0 0}
+#paper{position:absolute;top:0;right:0;width:620px;transform-origin:top right;background:#fff;box-shadow:0 10px 40px rgba(23,32,51,.18);
+  font-family:'Noto Naskh Arabic','IBM Plex Sans Arabic',sans-serif;color:#222;font-size:12.5px;padding:22px 24px 30px;direction:rtl}
+#paper h1{font-family:'Noto Naskh Arabic';font-size:20px;margin:0 0 2px;font-weight:700}
+#paper .kicker{font-size:11px;color:#1f4e8c;font-weight:700}
+#paper .sub{color:#555;margin-bottom:8px;font-size:11.5px}
+#paper h3{margin:10px 0 4px;font-size:14px;font-family:'Noto Naskh Arabic';font-weight:700}
+#paper .qa{border:1px solid #d5e0ee;background:#f2f6fb;border-radius:6px;padding:7px 12px;margin:6px 0}
+#paper .qa .label{font-size:11px;color:#1f4e8c;font-weight:700}
+#paper .summary{font-size:13.5px;line-height:1.75;margin:2px 0 6px}
+#paper li{margin-bottom:3px;line-height:1.6}
+#paper ul,#paper ol{padding-inline-start:20px}
+#paper table{width:100%;border-collapse:collapse;font-size:11.5px;margin:0}
+#paper td,#paper th{border:0;border-bottom:1px solid #e3e3e3;padding:3px 4px;text-align:start;filter:none;background:none;color:#222;font-weight:400}
+#paper th{font-weight:700}
+#paper .box{background:#f7f7f7;border:1px solid #ddd;border-radius:6px;padding:6px 10px;font-size:11px}
+#paper .ai-note{font-size:10.5px;color:#555;border-top:1px solid #ddd;margin-top:10px;padding-top:6px}
+#paper .mapbox{border:1px solid #ddd;border-radius:6px;overflow:hidden;height:300px;position:relative;background:#eef2f6}
+#paper .mapbox svg{width:100%;height:100%}
+#paper .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+#paper .tile{background:#f2f6fb;border:1px solid #d5e0ee;border-radius:6px;padding:6px;text-align:center}
+#paper .tile .v{font-size:18px;font-weight:700;color:#1f4e8c;font-family:'IBM Plex Sans Arabic'} #paper .tile .l{font-size:11px;color:#444}
+#repCall{position:absolute;left:44px;top:110px;width:520px;background:#fff;border-radius:18px;padding:28px 30px;border:1px solid var(--border);box-shadow:0 18px 40px rgba(23,32,51,.14);color:var(--fg)}
+#repCall .k{font-family:'IBM Plex Mono';font-size:16px;color:var(--primary);letter-spacing:.08em}
+#repCall .h{font-size:44px;font-weight:700;line-height:1.12;margin-top:10px;letter-spacing:-.02em}
+#repCall .p{font-size:25px;line-height:1.4;color:var(--muted);margin-top:14px;font-weight:500}
+#toast{position:absolute;left:44px;bottom:44px;background:#172033;color:#fff;border-radius:14px;padding:16px 22px;font-size:22px;display:flex;gap:12px;align-items:center;box-shadow:0 14px 30px rgba(0,0,0,.25)}
+#toast b{color:#4ade80}
+#toast .f{font-family:'IBM Plex Mono';font-size:17px;color:#b5cdf1}
+#cursor{position:absolute;width:34px;height:34px;z-index:5;pointer-events:none}
+#outro{left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#outro h2{font-size:92px;font-weight:700;letter-spacing:-.025em;text-align:center;line-height:1.1}
+#outro .brand{display:flex;align-items:center;gap:22px;margin-bottom:44px}
+#outro .brand svg{width:92px;height:92px}
+#outro .brand div{font-size:52px;font-weight:700}
+#outro .chips{display:flex;gap:14px;margin-top:46px}
+#outro .chips span{font-size:26px;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.08);border:1.5px solid rgba(181,205,241,.35);color:var(--b100)}
+#outro .ar{margin-top:30px;font-size:30px;color:var(--b300)}
+</style></head>
+<body>
+<div id="stage">
+  <svg id="dark" viewBox="0 0 8024 9729" preserveAspectRatio="xMidYMid slice">
+    <image id="dkBase" href="base_dark.png" x="0" y="0" width="8024" height="9729"/>
+    <path id="dkMajor" fill="none" stroke="#85ade6" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
+    <path id="dkRam" fill="rgba(133,173,230,.06)" stroke="#b5cdf1" stroke-width="16" stroke-dasharray="0" pathLength="1"/>
+    <path id="dkBir" fill="rgba(133,173,230,.06)" stroke="#b5cdf1" stroke-width="16" pathLength="1"/>
+  </svg>
+  <div class="vig" id="vig"></div>
+
+  <div id="hook" class="abs">
+    <div class="eyebrow mono" id="eyebrow">RAMALLAH · AL-BIREH</div>
+    <h1 class="en" id="hookH"><span>Ask</span><span>your</span><span>city</span><span>a</span><span>question.</span></h1>
+  </div>
+
+  <div id="reveal" class="abs">
+    <svg viewBox="0 0 32 32" id="logoBig"><rect width="32" height="32" rx="8" fill="#1f5fbf"/><path d="M5 11 12 8.5l8 3 7-2.5v14l-7 2.5-8-3L5 25z" fill="#17417f" stroke="#85ade6" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 8.5v14M20 11.5v14" stroke="#85ade6" stroke-width="1.3"/><path d="M16 6a5.2 5.2 0 0 0-5.2 5.2c0 3.8 5.2 9.3 5.2 9.3s5.2-5.5 5.2-9.3A5.2 5.2 0 0 0 16 6z" fill="#fff"/><circle cx="16" cy="11.2" r="2" fill="#1f5fbf"/></svg>
+    <div class="name en" id="rvName">PalGIS Assistant</div>
+    <div class="tag en" id="rvTag">Spatial answers. Arabic or English.</div>
+    <div class="ar" id="rvAr" dir="rtl">إجابات مكانية عن التجمعات الفلسطينية</div>
+  </div>
+
+  <div id="cap" class="abs">
+    <div class="capItem" id="cap1"><div class="t en">Find the gaps.</div><div class="s en">Ask in Arabic. PostGIS does the maths.</div></div>
+    <div class="capItem" id="cap2"><div class="t en">Route it.</div><div class="s en">Fastest drive on the real street network.</div></div>
+    <div class="capItem" id="cap3"><div class="t en">Cite the rulebook.</div><div class="s en">Rules quoted from official regulations.</div></div>
+    <div class="capItem" id="cap4"><div class="t en">Hand in the report.</div><div class="s en">One click to a printable PDF.</div></div>
+    <div id="steps" class="abs"><div id="st1">Coverage</div><div id="st2">Routing</div><div id="st3">Regulations</div><div id="st4">Report</div></div>
+  </div>
+
+  <div id="app" class="abs">
+    <div id="top">
+      <svg viewBox="0 0 32 32" width="36" height="36"><rect width="32" height="32" rx="8" fill="#1f5fbf"/><path d="M5 11 12 8.5l8 3 7-2.5v14l-7 2.5-8-3L5 25z" fill="#17417f" stroke="#85ade6" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 8.5v14M20 11.5v14" stroke="#85ade6" stroke-width="1.3"/><path d="M16 6a5.2 5.2 0 0 0-5.2 5.2c0 3.8 5.2 9.3 5.2 9.3s5.2-5.5 5.2-9.3A5.2 5.2 0 0 0 16 6z" fill="#fff"/><circle cx="16" cy="11.2" r="2" fill="#1f5fbf"/></svg>
+      <div><div class="ttl">PalGIS Assistant</div><div class="sub">إجابات مكانية عن التجمعات الفلسطينية</div></div>
+      <nav><span class="on" id="navA">المساعد</span><span id="navR">التقرير</span><span id="navD">الوثائق</span></nav>
+      <div class="chip">المرحلة التجريبية: رام الله والبيرة</div>
+      <div class="dot"></div>
+      <div class="lang">EN</div>
+    </div>
+    <div id="body">
+      <div id="mapP">
+        <svg id="map" preserveAspectRatio="xMidYMid meet">
+          <image href="base_light.png" x="0" y="0" width="8024" height="9729"/>
+          <path id="mBir" fill="none" stroke="#85ade6" stroke-dasharray="40 30"/>
+          <path id="mGap" fill="#d62728" fill-rule="evenodd"/>
+          <path id="mRam" fill="rgba(31,95,191,.05)" stroke="#1f5fbf"/>
+          <g id="pins"></g>
+          <path id="mRouteCase" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
+          <path id="mRoute" fill="none" stroke="#1f5fbf" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
+          <g id="mA"><circle/><text text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" font-family="IBM Plex Sans Arabic">A</text></g>
+          <g id="mB"><circle/><text text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" font-family="IBM Plex Sans Arabic">B</text></g>
+        </svg>
+        <div class="card" id="card1"><div class="big en" style="color:#c62828">12.8%</div><div class="lbl en">of Ramallah is over 1 km from a health centre</div><div class="meta">2,867.8 dunams · OSM + PostGIS</div></div>
+        <div class="card" id="card2"><div class="big2 en">0.97 km</div><div class="big2 en" style="color:var(--fg)">≈ 1.4 min</div><div class="lbl en">Al-Manara → Al-Bireh municipality</div><div class="meta">estimated · no live traffic</div></div>
+        <div class="legend" id="legend1"><span><i class="sw" style="background:#d32f2f;border-radius:50%"></i>مراكز صحية</span><span><i class="sw" style="background:rgba(214,39,40,.45)"></i>أبعد من 1 كم</span><span><i class="sw" style="border:2px solid #1f5fbf"></i>رام الله</span></div>
+      </div>
+      <div id="docP">
+        <div class="doc">
+          <div class="dh"><b>نظام الأبنية والتنظيم للهيئات المحلية رقم (6) لسنة 2011</b><span class="pg">ص 31</span></div>
+          <table>
+            <tr><th>المنطقة</th><th>الارتداد الأمامي</th><th>الارتداد الخلفي</th><th>الارتداد الجانبي</th></tr>
+            <tr class="hl" id="hlrow"><td>سكن (أ)</td><td>5 م</td><td>5 م</td><td>4 م</td></tr>
+            <tr class="dim"><td>سكن (ب)</td><td>4 م</td><td>3 م</td><td>3 م</td></tr>
+            <tr class="dim"><td>سكن (ج)</td><td>3 م</td><td>3 م</td><td>2.5 م</td></tr>
+          </table>
+          <div class="tiles">
+            <div class="tile" id="t1"><div class="v en">5<small>m</small></div><div class="k en">Front setback</div><div class="ka" dir="rtl">الارتداد الأمامي</div></div>
+            <div class="tile" id="t2"><div class="v en">5<small>m</small></div><div class="k en">Back setback</div><div class="ka" dir="rtl">الارتداد الخلفي</div></div>
+            <div class="tile" id="t3"><div class="v en">4<small>m</small></div><div class="k en">Side setback</div><div class="ka" dir="rtl">الارتداد الجانبي</div></div>
+          </div>
+        </div>
+      </div>
+      <div id="chat">
+        <div class="thread" id="th1">
+          <div class="ub" id="q1"></div>
+          <div class="ab" id="a1">المناطق في رام الله التي تقع أبعد من 1 كم عن أقرب مركز صحي تغطي <b>2,867.8 دونماً</b>، أي <b>12.8٪</b> من مساحة البلدية.
+            <div class="how">كيف حصلنا على هذه النتيجة؟</div>
+            <div class="tools"><span class="tool" id="tl1"><i>✓</i>set_study_area</span><span class="tool" id="tl2"><i>✓</i>coverage_gap</span></div>
+          </div>
+        </div>
+        <div class="thread" id="th2">
+          <div class="ub" id="q2">ما أسرع طريق بالسيارة من دوار المنارة إلى بلدية البيرة؟</div>
+          <div class="ab" id="a2">أسرع طريق بالسيارة يبلغ طوله حوالي <b>0.97 كم</b>، والوقت المقدّر <b>≈ 1.4 دقيقة</b> (زمن تقديري لا يشمل الازدحام).
+            <div class="how">كيف حصلنا على هذه النتيجة؟</div>
+            <div class="tools"><span class="tool"><i>✓</i>fastest_route</span></div>
+          </div>
+        </div>
+        <div class="thread" id="th3">
+          <div class="ub" id="q3">ما هي الارتدادات المطلوبة للبناء في منطقة سكن (أ)؟</div>
+          <div class="ab" id="a3">الارتداد الأمامي: <b>5 م</b> · الخلفي: <b>5 م</b> · الجانبي: <b>4 م</b>
+            <div class="cite">المصدر: نظام الأبنية والتنظيم للهيئات المحلية رقم (6) لسنة 2011، ص 31</div>
+            <div class="tools"><span class="tool"><i>✓</i>search_documents</span></div>
+          </div>
+        </div>
+        <div id="input"><span>اكتب سؤالك هنا…</span><span class="send">إرسال</span></div>
+      </div>
+      <div id="repP">
+        <div id="repBar"><span>⬇️ تنزيل التقرير (HTML)</span><span class="pr" id="printBtn">🖨️ طباعة / حفظ PDF</span><span>✨ إعادة الكتابة بالذكاء الاصطناعي</span></div>
+        <div id="repCall"><div class="k">ANSWER REPORT</div><div class="h en">A one-page report for every answer.</div><div class="p en">The AI writes the summary. Every figure is checked against the data.</div></div>
+        <div id="paperWrap"><div id="paper">
+          <div class="kicker">تقرير نتيجة سؤال</div>
+          <h1>فجوة تغطية المراكز الصحية في رام الله (1000 م)</h1>
+          <div class="sub">أُعدّ في 2026-12-05 21:40 · PalGIS Assistant · منطقة الدراسة: رام الله – رام الله والبيرة</div>
+          <div class="qa"><div class="label">السؤال</div><p><b>حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي.</b></p></div>
+          <h3>الملخص التنفيذي</h3>
+          <p class="summary">تقع 2,867.8 دونماً، أي 12.8٪ من مساحة رام الله، على بُعد أكثر من 1000 م من أقرب مركز صحي من المرافق المسجّلة على الخريطة. تتركّز هذه المناطق على أطراف البلدية، ولا سيما في الغرب والجنوب الغربي.</p>
+          <div class="tiles"><div class="tile"><div class="v">22,408.5</div><div class="l">مساحة المنطقة (دونم)</div></div><div class="tile"><div class="v">2,867.8</div><div class="l">المساحة الأبعد من 1000 م (دونم)</div></div><div class="tile"><div class="v">12.8</div><div class="l">نسبة الفجوة من المساحة (%)</div></div></div>
+          <h3>الخريطة</h3>
+          <div class="mapbox"><svg id="rmap" preserveAspectRatio="xMidYMid meet"><image href="base_light.png" x="0" y="0" width="8024" height="9729"/><path id="rGap" fill="#d62728" fill-opacity=".45"/><path id="rRam" fill="none" stroke="#1f5fbf" stroke-width="40"/><g id="rPins"></g></svg></div>
+          <h3>توصيات أولية للمراجعة</h3>
+          <ol><li>التحقق من اكتمال بيانات المرافق الصحية المسجّلة في المناطق الحمراء قبل أي قرار.</li><li>دراسة الأطراف الغربية والجنوبية الغربية عند تخطيط خدمات صحية جديدة.</li></ol>
+          <h3>كيف حصلنا على النتيجة</h3>
+          <table><tr><th>الخطوة</th><th>النتيجة</th></tr><tr><td>local · set_study_area</td><td>رام الله – حدود OpenStreetMap</td></tr><tr><td>local · coverage_gap</td><td>2,867.8 دونم (12.8%)</td></tr></table>
+          <h3>المصادر والحدود</h3>
+          <div class="box"><ul><li>بيانات الخريطة: © OpenStreetMap contributors (رخصة ODbL)، وقد تكون غير مكتملة («المسجّلة على الخريطة»).</li><li>المسافات والمساحات خطّية محسوبة في PostGIS بنظام UTM 36N. 1 دونم = 1000 م².</li><li>النتائج لدعم النقاش والمراجعة وليست قرارات تخطيطية.</li></ul></div>
+          <p class="ai-note">كتب نموذج الذكاء الاصطناعي qwen/qwen3.8-27b العنوان والملخص وأبرز النتائج ووصف الخريطة والتوصيات اعتماداً فقط على السؤال والإجابة وصورة الخريطة والبيانات الواردة في هذا التقرير، وطوبقت كل الأرقام مع البيانات.</p>
+        </div></div>
+        <div id="toast"><b>✓</b><span class="en">Saved as PDF</span><span class="f">PalGIS_answer_1_ar.pdf</span></div>
+        <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1 3.8 7.2-2.6 1.3-3.8-7.3L5 20z" fill="#172033" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+  </div>
+
+  <div id="outro" class="abs">
+    <div class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1f5fbf"/><path d="M5 11 12 8.5l8 3 7-2.5v14l-7 2.5-8-3L5 25z" fill="#17417f" stroke="#85ade6" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 8.5v14M20 11.5v14" stroke="#85ade6" stroke-width="1.3"/><path d="M16 6a5.2 5.2 0 0 0-5.2 5.2c0 3.8 5.2 9.3 5.2 9.3s5.2-5.5 5.2-9.3A5.2 5.2 0 0 0 16 6z" fill="#fff"/><circle cx="16" cy="11.2" r="2" fill="#1f5fbf"/></svg><div class="en">PalGIS Assistant</div></div>
+    <h2 class="en" id="outH">Every figure traceable<br>to its source.</h2>
+    <div class="chips en" id="chips"><span>OpenStreetMap</span><span>PCBS</span><span>GeoMOLG</span><span>PostGIS · pgRouting</span></div>
+  </div>
+</div>
+<script>
+const Q1 = 'حدد المناطق في رام الله التي تبعد أكثر من كيلومتر عن أقرب مركز صحي.';
+const $ = id => document.getElementById(id);
+const cl = x => Math.max(0, Math.min(1, x));
+const pr = (t, a, b) => cl((t - a) / (b - a));
+const eo = x => 1 - Math.pow(1 - x, 3);
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const back = x => { const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+// opacity: fade in over [a,b], out over [c,d]
+const fade = (t, a, b, c = 1e9, d = 1e9) => eo(pr(t, a, b)) * (1 - eio(pr(t, c, d)));
+function show(el, o, dy = 0, sc = 1) {
+  el.style.opacity = o; el.style.visibility = o <= 0.001 ? 'hidden' : 'visible';
+  el.style.transform = `translateY(${dy}px) scale(${sc})`;
+}
+// set up static geometry
+$('dkMajor').setAttribute('d', D.roadMajor);
+$('dkRam').setAttribute('d', D.ram); $('dkBir').setAttribute('d', D.bir);
+$('mRam').setAttribute('d', D.ram); $('mBir').setAttribute('d', D.bir); $('mGap').setAttribute('d', D.gap);
+$('mRoute').setAttribute('d', D.route); $('mRouteCase').setAttribute('d', D.route);
+$('rGap').setAttribute('d', D.gap); $('rRam').setAttribute('d', D.ram);
+$('rmap').setAttribute('viewBox', '300 1100 7400 8300');
+D.health.forEach(([x, y]) => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 70); c.setAttribute('fill', '#d32f2f'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 18); $('rPins').appendChild(c); });
+const pins = $('pins');
+const pinEls = D.health.map(([x, y], i) => {
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('fill', '#d32f2f'); c.setAttribute('stroke', '#fff');
+  pins.appendChild(c);
+  // stagger pins by distance from Ramallah centre
+  const d = Math.hypot(x - D.ramC[0], y - D.ramC[1]);
+  return { c, d };
+});
+const maxD = Math.max(...pinEls.map(p => p.d));
+const [ax, ay] = D.A, [bx, by] = D.B;
+const vbLerp = (v1, v2, x) => {
+  // interpolate centre linearly, width logarithmically (smooth zoom)
+  const w = Math.exp(lerp(Math.log(v1[2]), Math.log(v2[2]), x));
+  return [lerp(v1[0], v2[0], x), lerp(v1[1], v2[1], x), w];
+};
+const MAPW = 1140, MAPH = 796;
+const V3 = [2900, 5250, 10400];   // cx, cy, width (metres) — Ramallah, shifted right of the stat card
+const V4 = [4330, 4520, 2700];    // Al-Manara -> Al-Bireh
+
+window.render = function (t) {
+  // ---------- dark map (scenes 1, 2, 6 and background)
+  const z = lerp(1, 1.18, eio(pr(t, 0, 6)));
+  const dw = 8024 / z, dh = 9729 / z;
+  const dcx = 4600, dcy = lerp(4800, 4600, pr(t, 0, 6));
+  $('dark').setAttribute('viewBox', `${dcx - dw / 2} ${dcy - dh / 2} ${dw} ${dh}`);
+  const draw = eio(pr(t, 0.0, 2.6));
+  $('dkMajor').setAttribute('stroke-dasharray', `${draw} 1`);
+  $('dkMajor').style.opacity = 0.95;
+  $('dkBase').style.opacity = 0.15 + 0.85 * eo(pr(t, 0.5, 2.2));
+  const bd = eio(pr(t, 3.0, 4.3));
+  for (const id of ['dkRam', 'dkBir']) { $(id).setAttribute('stroke-dasharray', `${bd} 1`); $(id).style.opacity = 1 - pr(t, 5.6, 6.0); }
+  // dim behind the app window, bring back for outro
+  const dimApp = eio(pr(t, 5.8, 6.4)) * (1 - eio(pr(t, 20.9, 21.4)));
+  $('dark').style.opacity = 1 - 0.72 * dimApp;
+  $('vig').style.opacity = (1 - dimApp) * (t < 3 ? lerp(0.55, 1, pr(t, 0, 0.6)) : 1);
+
+  // ---------- 1 hook
+  show($('eyebrow'), fade(t, 0.15, 0.5, 2.65, 2.9), 0);
+  [...$('hookH').children].forEach((s, i) => {
+    const a = 0.3 + i * 0.09;
+    const o = fade(t, a, a + 0.3, 2.65, 2.95);
+    s.style.opacity = o; s.style.transform = `translateY(${(1 - eo(pr(t, a, a + 0.35))) * 40 - eio(pr(t, 2.65, 2.95)) * 20}px)`;
+  });
+  // ---------- 2 reveal (downbeat 3.0)
+  const lp = pr(t, 3.0, 3.45);
+  show($('logoBig'), fade(t, 3.0, 3.15, 5.65, 5.95), -eio(pr(t, 5.65, 5.95)) * 20, t < 3 ? 0.4 : lerp(0.4, 1, back(lp)));
+  show($('rvName'), fade(t, 3.15, 3.45, 5.65, 5.95), (1 - eo(pr(t, 3.15, 3.5))) * 30 - eio(pr(t, 5.65, 5.95)) * 20);
+  show($('rvTag'), fade(t, 3.35, 3.65, 5.65, 5.95), (1 - eo(pr(t, 3.35, 3.7))) * 24 - eio(pr(t, 5.65, 5.95)) * 20);
+  show($('rvAr'), fade(t, 3.6, 3.9, 5.65, 5.95), (1 - eo(pr(t, 3.6, 3.95))) * 20 - eio(pr(t, 5.65, 5.95)) * 20);
+
+  // ---------- app window (6.0 - 17.0)
+  const ain = eo(pr(t, 6.0, 6.6)), aout = eio(pr(t, 20.85, 21.2));
+  show($('app'), cl(ain * 1.4) * (1 - aout), (1 - ain) * 260 + aout * 120, 1 - aout * 0.04);
+  // captions
+  show($('cap'), fade(t, 6.05, 6.35, 20.85, 21.1));
+  show($('cap1'), fade(t, 6.15, 6.5, 10.75, 10.95), (1 - eo(pr(t, 6.15, 6.5))) * 24);
+  show($('cap2'), fade(t, 11.0, 11.3, 13.75, 13.95), (1 - eo(pr(t, 11.0, 11.3))) * 24);
+  show($('cap3'), fade(t, 14.0, 14.3, 16.75, 16.95), (1 - eo(pr(t, 14.0, 14.3))) * 24);
+  show($('cap4'), fade(t, 17.0, 17.3), (1 - eo(pr(t, 17.0, 17.3))) * 24);
+  ['st1', 'st2', 'st3', 'st4'].forEach((id, i) => $(id).className = (t < 11 ? 0 : t < 14 ? 1 : t < 17 ? 2 : 3) === i ? 'on' : '');
+
+  // ---------- chat
+  const n = Math.round(Q1.length * eio(pr(t, 6.5, 7.6)));
+  $('q1').innerHTML = Q1.slice(0, Math.max(1, n)) + (t < 7.65 ? '<span class="caret"></span>' : '');
+  show($('q1'), fade(t, 6.45, 6.6));
+  show($('th1'), fade(t, 0, 0.01, 10.8, 11.0));
+  show($('a1'), fade(t, 7.75, 8.05), (1 - eo(pr(t, 7.75, 8.1))) * 16);
+  show($('tl1'), fade(t, 7.95, 8.15), 0, lerp(.85, 1, back(pr(t, 7.95, 8.25))));
+  show($('tl2'), fade(t, 8.1, 8.3), 0, lerp(.85, 1, back(pr(t, 8.1, 8.4))));
+  show($('th2'), fade(t, 11.0, 11.01, 13.8, 14.0));
+  show($('q2'), fade(t, 11.0, 11.2), (1 - eo(pr(t, 11.0, 11.25))) * 16);
+  show($('a2'), fade(t, 11.7, 11.95), (1 - eo(pr(t, 11.7, 12.0))) * 16);
+  show($('th3'), fade(t, 14.0, 14.01, 16.75, 16.95));
+  show($('q3'), fade(t, 14.0, 14.2), (1 - eo(pr(t, 14.0, 14.25))) * 16);
+  show($('a3'), fade(t, 14.5, 14.75), (1 - eo(pr(t, 14.5, 14.8))) * 16);
+
+  // ---------- map
+  const zx = eio(pr(t, 11.0, 11.9));
+  const [cx, cy, w] = vbLerp(V3, V4, zx);
+  const h = w * MAPH / MAPW;
+  $('map').setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
+  const mpp = w / MAPW; // metres per pixel
+  $('mRam').setAttribute('stroke-width', 3 * mpp);
+  $('mBir').setAttribute('stroke-width', 2.2 * mpp);
+  $('mBir').setAttribute('stroke-dasharray', `${8 * mpp} ${6 * mpp}`);
+  $('mRam').style.opacity = fade(t, 6.5, 6.9);
+  $('mGap').style.opacity = 0.45 * fade(t, 7.9, 8.5, 11.0, 11.4);
+  pinEls.forEach(p => {
+    const a = 7.7 + 0.5 * p.d / maxD;
+    const s = back(pr(t, a, a + 0.25));
+    p.c.setAttribute('r', Math.max(0, 5.5 * mpp * s));
+    p.c.setAttribute('stroke-width', 1.5 * mpp);
+    p.c.style.opacity = (t < a ? 0 : 1) * (1 - 0.6 * pr(t, 11.2, 11.6));
+  });
+  const rd = eio(pr(t, 11.8, 12.6));
+  for (const [id, sw] of [['mRouteCase', 13], ['mRoute', 7]]) {
+    $(id).setAttribute('stroke-width', sw * mpp);
+    $(id).setAttribute('stroke-dasharray', `${rd} 1`);
+    $(id).style.opacity = t < 11.8 ? 0 : 1;
+  }
+  [['mA', ax, ay, 11.55], ['mB', bx, by, 12.5]].forEach(([id, x, y, a]) => {
+    const g = $(id), s = back(pr(t, a, a + 0.3));
+    const c = g.querySelector('circle'), tx = g.querySelector('text');
+    c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', Math.max(0, 17 * mpp * s));
+    c.setAttribute('fill', id === 'mA' ? '#1f5fbf' : '#172033'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 3 * mpp);
+    tx.setAttribute('x', x); tx.setAttribute('y', y); tx.setAttribute('font-size', 18 * mpp * s);
+    g.style.opacity = t < a ? 0 : 1;
+  });
+  show($('card1'), fade(t, 7.85, 8.2, 10.75, 10.95), (1 - eo(pr(t, 7.85, 8.25))) * 24);
+  show($('card2'), fade(t, 11.9, 12.2), (1 - eo(pr(t, 11.9, 12.25))) * 24);
+  show($('legend1'), fade(t, 8.2, 8.5, 10.8, 11.0));
+  // map panel -> document panel (dip, no double exposure)
+  show($('mapP'), 1 - eio(pr(t, 13.8, 14.0)));
+  show($('docP'), fade(t, 14.0, 14.25, 16.75, 16.95), (1 - eo(pr(t, 14.0, 14.3))) * 20);
+  $('hlrow').style.boxShadow = '';
+  $('hlrow').querySelectorAll('td').forEach(td => td.style.background = `rgba(255,236,160,${0.25 + 0.75 * eo(pr(t, 14.4, 14.8))})`);
+  ['t1', 't2', 't3'].forEach((id, i) => { const a = 14.55 + i * 0.12; show($(id), fade(t, a, a + 0.25), (1 - eo(pr(t, a, a + 0.3))) * 26); });
+  $('navA').className = t < 14 ? 'on' : ''; $('navD').className = t >= 14 && t < 17 ? 'on' : ''; $('navR').className = t >= 17 ? 'on' : '';
+  // ---------- report page (17.0 - 21.0)
+  show($('repP'), fade(t, 17.0, 17.2));
+  const pin = eo(pr(t, 17.0, 17.5));
+  $('paperWrap').style.transform = `translateY(${(1 - pin) * 500}px)`;
+  const sc = 868 / 620;
+  const scroll = eio(pr(t, 17.9, 19.8)) * 560;
+  $('paper').style.transform = `translateY(${-scroll}px) scale(${sc})`;
+  show($('repCall'), fade(t, 17.3, 17.6), (1 - eo(pr(t, 17.3, 17.65))) * 24);
+  // cursor glides to the print button, clicks on the beat at 20.0
+  const cx0 = 760, cy0 = 520;
+  const pb = $('printBtn');
+  const pr0 = $('repP').getBoundingClientRect(), br = pb.getBoundingClientRect(), sA = pr0.width / 1720;
+  const pbx = (br.left + br.width * 0.55 - pr0.left) / sA, pby = (br.top + br.height * 0.6 - pr0.top) / sA;
+  const cm = eio(pr(t, 19.45, 19.95));
+  const press = t >= 20.0 && t < 20.15;
+  $('cursor').style.left = lerp(cx0, pbx, cm) + 'px'; $('cursor').style.top = lerp(cy0, pby, cm) + 'px';
+  $('cursor').style.opacity = fade(t, 19.3, 19.45, 20.6, 20.8); $('cursor').style.transform = `scale(${press ? 0.85 : 1})`;
+  pb.style.transform = `scale(${press ? 0.95 : 1})`; pb.style.background = press ? '#1a4e9e' : '';
+  show($('toast'), fade(t, 20.12, 20.35), (1 - eo(pr(t, 20.12, 20.4))) * 30);
+
+  // ---------- outro
+  const o0 = 21.15;
+  show($('outro').querySelector('.brand'), fade(t, o0, o0 + 0.3), (1 - eo(pr(t, o0, o0 + 0.35))) * 26, lerp(.9, 1, back(pr(t, o0, o0 + 0.4))));
+  show($('outH'), fade(t, o0 + 0.15, o0 + 0.45), (1 - eo(pr(t, o0 + 0.15, o0 + 0.5))) * 30);
+  [...$('chips').children].forEach((c, i) => { const a = o0 + 0.6 + i * 0.1; show(c, fade(t, a, a + 0.25), (1 - eo(pr(t, a, a + 0.3))) * 16); });
+  show($('chips'), t > o0 ? 1 : 0);
+  show($('outro'), t > o0 - 0.05 ? 1 : 0);
+  show($('hook'), t < 3.1 ? 1 : 0); show($('reveal'), t > 2.9 && t < 6.1 ? 1 : 0);
+};
+window.ready = (async () => {
+  for (const f of ['400 20px "IBM Plex Sans Arabic"','500 20px "IBM Plex Sans Arabic"','600 20px "IBM Plex Sans Arabic"','700 20px "IBM Plex Sans Arabic"','600 20px "Noto Kufi Arabic"','700 20px "Noto Kufi Arabic"','500 20px "IBM Plex Mono"','400 20px "Noto Naskh Arabic"','700 20px "Noto Naskh Arabic"'])
+    { await document.fonts.load(f, 'Aa عربي 0123'); }
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(i => i.decode?.().catch(() => {})));
+  // make sure the svg <image> tiles have loaded
+  await new Promise(r => setTimeout(r, 800));
+  render(0); return true;
+})();
+</script>
+</body></html>
