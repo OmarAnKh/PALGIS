@@ -72,3 +72,18 @@ def test_tiny_area_and_invalid_polygon(scene):
     assert run(conn, tiny)['status'] == 'insufficient_data'
     with pytest.raises(ValueError, match='polygon'):
         run(conn, {'type': 'Point', 'coordinates': [33, 32]})
+
+
+def test_city_rules_are_applied_to_a_small_area(scene):
+    """Rules come from the stored big-city baskets, not from the (tiny) study area itself."""
+    conn, geometry, point = scene
+    point('node/20', 'cafes', 500250, 3500250)                    # one cell with a cafe, no hairdresser
+    cities = {"cities": [{"pcbs_code": "1", "name": "مدينة", "name_en": "City", "population": 50000}],
+              "baskets": [["cafes", "hairdressers"]] * 6 + [["cafes"]] * 2 + [[]] * 12}
+    result = _analyze(conn, geometry, ['cafes', 'hairdressers'], 500, .01, 0, 0, 2, 'hairdressers', 0, cities)
+    assert result['status'] == 'ok' and result['rule_source']['kind'] == 'cities'
+    assert result['rule_source']['cell_count'] == 20
+    assert result['rules'][0]['count'] == 6 and result['rules'][0]['antecedent'] == ['cafes']
+    assert len(result['candidates']) == 1                          # the cafe cell of the study area
+    local = run(conn, geometry, target='hairdressers')
+    assert local['rule_source']['kind'] == 'local' and local['rules'] == []

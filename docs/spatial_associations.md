@@ -30,6 +30,19 @@ full map, but requires the usual Groq configuration.
 
 The GeoMOLG master-plan GeoPackage is not required.
 
+## Where the rules come from (since 2026-12-22)
+
+- Rules are **learned from the big West Bank cities only** and then **applied** to the selected area.
+  A village has too few mapped businesses (Beit Iba: 3 pharmacies), so no rule could reach 5 cells there.
+- Big city = PCBS 2026 projected population ≥ 40,000, in the West Bank, with a real OSM outline
+  (not the 2 km circle). Gaza is left out: its OSM data may not show the destruction since October 2023.
+  Today: Hebron, Nablus, Tulkarm, Qalqiliya, Jenin, Al-Bireh, Dura, Ramallah (Yatta and Adh Dhahiriya have no outline).
+- Their grid cells are stored per snapshot, cell size and shift (`city_baskets`, `scripts/build_city_rules.py`;
+  `load_businesses` runs it). Cells shared by Ramallah and Al-Bireh count once. Rules are mined from them on each request.
+- Default support is 2% of the pooled cells (≥ 16 cells at 500 m, 804 cells in all).
+- The selected area only gives the candidate cells (cells matching a rule without the target) and the competitors.
+- `rule_source="local"` (rules from the area itself) is kept for the west/east holdout audit only.
+
 ## Method and denominator
 
 - PostGIS projects geometries to EPSG:32636. Grid widths are 250, 500 or 1,000 m.
@@ -73,6 +86,25 @@ and is not a reliable male-barber-only category. Urban density, grid placement,
 partial boundary cells and spatial dependence can influence results. Gaza data
 may not represent current conditions. Association does not establish causation,
 customer demand, premises availability or profitability.
+
+## Site finder (ranking areas for a new business)
+
+The chat tool `site_finder` turns the rules into a ranked shortlist; decisions and formulas are in
+[site_selection_plan.md](site_selection_plan.md), code in `geo/site_selection.py`.
+
+- Rules are mined with the business as target, at 500 m (retried at 1,000 m when no rule exists). A cell is listed
+  only if a target rule matches it and the target is not mapped in it.
+- Five criteria, each 0–1: **rules** (confidence of the best matching rule), **competition** (distance from the cell
+  centre to the nearest mapped competitor, full at 1 km), **roads** (distance to the nearest trunk / primary /
+  secondary / tertiary road, 0 at 1 km), **zoning** (GeoMOLG master plan, local snapshot when closed: commercial 1,
+  dense housing 0.5, low-density housing / industry 0.25, other 0; streets left out), **buildings** (footprint share
+  relative to the densest eligible cell).
+- Weighted sum (presets per business, sliders in the app), top 10 cells that do not touch, High / Medium / Low label.
+- A criterion with data for fewer than half of the cells is dropped and named; a single cell without data counts 0.5
+  and shows "?".
+- Pilot (2026-12-19): Ramallah cafés 24 eligible cells, no criterion dropped, ~10 s (6 s of it the GeoMOLG download);
+  Ramallah hairdressers needed 1 km cells and all labels were Low; Gaza City dropped zoning and buildings; Birzeit was
+  too small for rules.
 
 ## Evaluation
 

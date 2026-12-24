@@ -173,6 +173,18 @@ CREATE INDEX IF NOT EXISTS business_points_geom_idx ON business_points USING gis
 CREATE INDEX IF NOT EXISTS business_points_metric_idx ON business_points USING gist (ST_Transform(geom, 32636));
 CREATE INDEX IF NOT EXISTS business_points_category_idx ON business_points (snapshot_id, category);
 
+-- Grid cells (baskets of business categories) of the big West Bank cities, per snapshot and grid
+-- (geo/city_rules.py). Association rules are mined from these and applied to any study area.
+CREATE TABLE IF NOT EXISTS city_baskets (
+    snapshot_id bigint NOT NULL REFERENCES business_snapshots ON DELETE CASCADE,
+    cell_size_m integer NOT NULL,
+    grid_shift  double precision NOT NULL,
+    built_at    timestamptz NOT NULL DEFAULT now(),
+    cities      jsonb NOT NULL,                -- [{pcbs_code, name, name_en, population}]
+    baskets     jsonb NOT NULL,                -- [[category, ...], ...] one list per cell (empty cells too)
+    PRIMARY KEY (snapshot_id, cell_size_m, grid_shift)
+);
+
 -- Saved answers (agent/answer_cache.py): one row per question MEANING, shared by all users, 7 days.
 -- Saved heavy steps (agent/step_cache.py): coverage gap, built-up, buildings near road, fastest route.
 -- Both are cleared by --clear-cache and are not part of the seed.

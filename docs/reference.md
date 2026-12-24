@@ -11,7 +11,7 @@ Contents: [Tools](#1-tools-the-model-can-call) · [MCP servers](#2-mcp-servers) 
 
 ## 1. Tools the model can call
 
-19 tools in total: 13 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
+20 tools in total: 14 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
 this step is needed).
 
 **Analysis tools** (`agent/tools.py`)
@@ -20,6 +20,7 @@ this step is needed).
 |---|---|---|
 | `set_study_area` | `locality_name` | Sets the study area to a locality (OSM outline, or an approximate 2 km circle) |
 | `spatial_associations` | `categories?`, `target?`, `cell_size_m=500` | Apriori spatial co-occurrence rules and optional candidate areas from the imported OSM business snapshot; full evidence on the Associations page |
+| `site_finder` | `business`, `cell_size_m?` (500, retried at 1,000) | Ranks the top 10 grid cells to open a new business: a cell must match an association rule for it and not have one yet; score = weighted rules, distance to competitors and main roads, master-plan zoning, building density (`geo/site_selection.py`, plan in [site_selection_plan.md](site_selection_plan.md)); never answer-cached |
 | `find_facilities` | `facility_type`, `radius_m?` | Lists and counts mapped facilities in the study area, draws them |
 | `nearest_facilities` | `facility_type`, `n=3` | The n nearest facilities to the clicked point (or the locality centre), straight-line metres |
 | `coverage_gap` | `facility_type?`, `distance_m?` | Parts of the area farther than the distance from every facility: dunams and %, drawn in red |
@@ -92,6 +93,7 @@ the header `X-Session-Id: <uuid>`; the web app creates one per browser. `health`
 | POST | `/api/area/radius` ● | `{radius_m}` | Change the radius around the clicked point |
 | POST | `/api/route/points` ● | `{start: [lat, lon], end: [lat, lon]}` | Remember route points A and B (`null` removes one) |
 | GET | `/api/associations/categories` | – | The 12 business categories (key, Arabic / English name) |
+| POST | `/api/site/rerank` ● | `{weights: {rules, competition, roads, zoning, buildings}, preset?}` | Ranks the last `site_finder` result again with new weights (no database, no LLM); also updates that answer's report snapshot |
 | POST | `/api/associations/analyze` ● | `{categories[], cell_size_m?, target?, grid_shift?, min_support?, min_confidence?, min_lift?, min_count?}` | Apriori association rules and candidate areas for the current study area (not answer-cached) |
 | POST | `/api/clear` ● | – | Clear the conversation: study area, messages, answer reports |
 | POST | `/api/report` ● | `{language}` | Build the one-page report for the current locality |

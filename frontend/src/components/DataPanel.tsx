@@ -4,7 +4,8 @@ import type { ReactElement } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis }
   from 'recharts'
 import { pick, subtypeName, TYPE_NAMES, useI18n, type TextKey, type Translate } from '../i18n'
-import type { Chart, FacilityType, Lang, Locality, StatRow, Table, View } from '../types'
+import SitePanel from '../features/site-finder/SitePanel'
+import type { Chart, FacilityType, Lang, Locality, SiteCriterion, StatRow, Table, View } from '../types'
 import { TYPE_COLORS } from './MapView'
 
 interface Column {
@@ -18,13 +19,25 @@ interface TableData {
   rows: unknown[]
 }
 
-export default function DataPanel({ view, localities }: { view: View; localities: Locality[] }) {
+interface Props {
+  view: View
+  localities: Locality[]
+  siteBusy?: boolean
+  onRerankSite?: (weights: Record<SiteCriterion, number>, preset?: boolean) => void
+}
+
+export default function DataPanel({ view, localities, siteBusy = false, onRerankSite = () => {} }: Props) {
   const { t, lang } = useI18n()
-  const table = view.table && view.table.rows.length ? describeTable(view.table, t, lang) : null
+  // the site finder's table has its own panel (with the weight sliders)
+  const table = view.table && view.table.kind !== 'site' && view.table.rows.length
+    ? describeTable(view.table, t, lang) : null
   const stats = view.stats?.length ? describeStats(view.stats, t, lang, localities) : null
   return (
     <div className="data-panel">
-      {view.association && <div className="card"><a className="link-button" href="#/associations">{t('assocOpen')}</a></div>}
+      {view.site && <SitePanel key={view.site.id} site={view.site} busy={siteBusy} onRerank={onRerankSite} />}
+      {view.association && !view.site && (
+        <div className="card"><a className="link-button" href="#/associations">{t('assocOpen')}</a></div>
+      )}
       {table && <DataTable data={table} />}
       {stats && <DataTable data={stats} />}
       {view.chart && view.chart.rows.length > 0 && <ChartCard chart={view.chart} localities={localities} />}
@@ -71,7 +84,7 @@ function typeName(lang: Lang, type: FacilityType | null): string {
   return lang === 'en' ? name.toLowerCase() : name
 }
 
-function describeTable(table: Table, t: Translate, lang: Lang): TableData {
+function describeTable(table: Exclude<Table, { kind: 'site' }>, t: Translate, lang: Lang): TableData {
   const col = <R,>(key: TextKey, value: (row: R) => string | number | null | undefined): Column =>
     ({ label: t(key), value: value as Column['value'] })
   if (table.kind === 'gap') {

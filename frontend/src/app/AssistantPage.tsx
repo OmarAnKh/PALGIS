@@ -79,7 +79,8 @@ export default function AssistantPage({ conversation, meta, onShowReport }: Prop
                 />
               </ErrorBoundary>
               <ErrorBoundary region>
-                <DataPanel view={state.view} localities={meta?.localities ?? []} />
+                <DataPanel view={state.view} localities={meta?.localities ?? []} siteBusy={busy === 'site'}
+                           onRerankSite={conversation.rerankSite} />
               </ErrorBoundary>
             </section>
           </div>

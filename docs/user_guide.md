@@ -93,6 +93,14 @@ hairdressers include salons; a candidate is an area to look into, not a ranked s
 If the page says the business data must be imported, ask whoever set up the app to run the importer (see the
 [setup guide](setup_guide.md)).
 
+**Where should I open a business?** Ask in the chat, e.g. «أين أفضل مكان لفتح مقهى في رام الله؟» or "Where should I
+open a pharmacy in Nablus?". The answer lists the best areas (numbered squares on the map, 1 = best) with a score out
+of 100, an evidence label (High / Medium / Low) and the rule behind each. Under the answer, sliders set how much each
+criterion counts (association rules, distance from competitors, a main road nearby, master-plan zoning, building
+density); the list and the map update at once, and **Back to the preset** restores the suggested weights. The printable
+report uses the weights shown. A listed area is a place to visit and check (premises, rent, licences), not a promise
+of customers.
+
 ## 7. Good to know (limits)
 
 - **"Mapped facilities"**: facilities come from OpenStreetMap. If something is not found, it may exist but not be

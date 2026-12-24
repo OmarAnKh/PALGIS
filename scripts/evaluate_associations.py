@@ -24,7 +24,8 @@ def main():
     print(json.dumps({'locality': row['name_ar'], 'approximate_boundary': row['approximate']}, ensure_ascii=False))
     for size in (250, 500, 1000):
         for shift in (0, .5):
-            result = association.analyze(row['geometry'], list(CATEGORIES), size, target=args.target, grid_shift=shift)
+            result = association.analyze(row['geometry'], list(CATEGORIES), size, target=args.target, grid_shift=shift,
+                                          rule_source='local')   # this audit tests rules mined from the area itself
             summary = {k: result.get(k) for k in ('status', 'cell_count', 'empty_cell_count', 'category_counts', 'snapshot')}
             summary.update(cell_size_m=size, grid_shift=shift,
                            rule_count=len(result.get('rules', [])), candidate_cells=len(result.get('candidates', [])))

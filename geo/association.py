@@ -3,6 +3,12 @@
 Every positive-area grid intersection is an observation, INCLUDING empty cells.
 Cell assignment uses half-open metric coordinates, so edge points occur once.
 Rules describe mapped co-occurrence, not causation or business profitability.
+
+Where the rules come from (rule_source):
+  "cities" (the app's default): rules are mined from the stored grid cells of the big West Bank cities
+           (geo/city_rules.py) and only APPLIED to the study area, so small places are not too small for rules.
+  "local":  rules are mined from the study area's own cells (used to build the city baskets and by the
+           west/east holdout evaluation in scripts/evaluate_associations.py).
 """
 import json
 import math
@@ -12,6 +18,7 @@ from geo.business_categories import CATEGORIES, CATALOG_VERSION
 
 MAX_CELLS = 5000
 MIN_CELLS = 20
+DEFAULT_SUPPORT = 0.02   # 2% of the pooled big-city cells (>= 16 cells at 500 m; chosen 2026-12-22)
 
 
 def mine_rules(baskets, min_support=0.05, min_confidence=0.6, min_lift=1.1,
@@ -110,8 +117,8 @@ def evaluate_holdout(cells, target, min_support=.05, min_confidence=.6, min_lift
             "baseline_recall": baseline_hits / positives}
 
 
-def analyze(geometry, categories, cell_size_m=500, min_support=0.05,
-            min_confidence=0.6, min_lift=1.1, min_count=5, target=None, grid_shift=0):
+def analyze(geometry, categories, cell_size_m=500, min_support=DEFAULT_SUPPORT,
+            min_confidence=0.6, min_lift=1.1, min_count=5, target=None, grid_shift=0, rule_source="cities"):
     """One consistent DB snapshot for metadata, baskets, rules and competitors."""
     from geo import db
     if len(set(categories)) != len(categories) or not 2 <= len(categories) <= len(CATEGORIES):
@@ -123,15 +130,26 @@ def analyze(geometry, categories, cell_size_m=500, min_support=0.05,
     if (not 0 < min_support <= 1 or not 0 <= min_confidence <= 1
             or not 0 <= min_lift <= 100 or not 2 <= min_count <= MAX_CELLS):
         raise ValueError("Invalid rule thresholds / حدود قواعد غير صالحة")
+    if rule_source not in ("cities", "local"):
+        raise ValueError("Unknown rule source / مصدر قواعد غير معروف")
     db.one("SELECT 1")  # initialize schema before opening the read-only transaction
+    city_baskets = None
+    if rule_source == "cities":
+        from geo import city_rules
+        snapshot = db.one("SELECT id FROM business_snapshots ORDER BY id DESC LIMIT 1")
+        if snapshot:   # built here, OUTSIDE the read-only transaction below (it writes the stored baskets)
+            city_baskets = city_rules.get(snapshot["id"], cell_size_m, grid_shift)
     with db.separate_transaction() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         conn.execute("SET LOCAL statement_timeout = '45s'")
         return _analyze(conn, geometry, categories, cell_size_m, min_support,
-                        min_confidence, min_lift, min_count, target, grid_shift)
+                        min_confidence, min_lift, min_count, target, grid_shift, city_baskets)
 
 
-def _analyze(conn, geometry, categories, size, support, confidence, lift, min_count, target, shift):
+def _analyze(conn, geometry, categories, size, support, confidence, lift, min_count, target, shift,
+             city_baskets=None):
+    """city_baskets = the stored big-city cells (geo/city_rules.get) to mine the rules from; None = the
+    study area's own cells."""
     snapshot = conn.execute("""
         SELECT id, downloaded_at::text, imported_at::text, categories, source, catalog_version
         FROM business_snapshots ORDER BY id DESC LIMIT 1
@@ -209,7 +227,18 @@ def _analyze(conn, geometry, categories, size, support, confidence, lift, min_co
         GROUP BY c.i, c.j, c.geom ORDER BY c.i, c.j
     """, params).fetchall()
     baskets = [r["items"] for r in rows]
-    rules = mine_rules(baskets, support, confidence, lift, min_count) if len(rows) >= MIN_CELLS else []
+    if city_baskets is not None:
+        from geo import city_rules
+        rules = mine_rules(city_rules.baskets_for(city_baskets, categories), support, confidence, lift, min_count)
+        for rule in rules:   # the local check: cells of the study area where the whole rule is mapped
+            items = set(rule["antecedent"]) | {rule["consequent"]}
+            rule["area_count"] = sum(items <= set(b) for b in baskets)
+        enough = bool(rows)                    # the rules come from the cities: any area with cells can use them
+        rule_source = city_rules.source_info(city_baskets)
+    else:
+        enough = len(rows) >= MIN_CELLS
+        rules = mine_rules(baskets, support, confidence, lift, min_count) if enough else []
+        rule_source = {"kind": "local", "cell_count": len(rows)}
     if target:
         rules = [r for r in rules if r["consequent"] == target]
     counts = conn.execute(area_sql + """
@@ -217,7 +246,7 @@ def _analyze(conn, geometry, categories, size, support, confidence, lift, min_co
         WHERE b.snapshot_id = %(snapshot)s AND b.category = ANY(%(categories)s)
           AND ST_Covers(ST_Transform(a.geom, 4326), b.geom) GROUP BY category
     """, params).fetchall()
-    return {"status": "ok" if len(rows) >= MIN_CELLS else "insufficient_data",
+    return {"status": "ok" if enough else "insufficient_data", "rule_source": rule_source,
             "snapshot": snapshot, "cell_size_m": size, "grid_shift": shift,
             "cell_count": len(rows), "empty_cell_count": sum(not b for b in baskets),
             "minimum_cells": MIN_CELLS, "area_m2": bounds["area_m2"],

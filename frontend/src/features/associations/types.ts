@@ -15,13 +15,23 @@ export interface AssociationOptions {
 export interface Rule {
   antecedent: string[]; consequent: string; count: number
   antecedent_count: number; consequent_count: number
+  area_count?: number   // cells of the study area where the whole rule is mapped (city rules)
   support: number; confidence: number; lift: number; leverage: number
 }
 export interface Cell {
   id: string; geometry: Geometry; items: string[]; object_count: number; nearest_target_m: number | null
 }
+export interface RuleSource {
+  kind: 'cities' | 'local'
+  min_population?: number
+  population_year?: string
+  cities?: { pcbs_code: string; name: string; name_en: string; population: number }[]
+  cell_count: number
+  empty_cell_count?: number
+}
 export interface AssociationResult {
   status: 'ok' | 'data_required' | 'insufficient_data'
+  rule_source?: RuleSource
   load_command?: string
   study_area: StudyArea
   snapshot?: { id: number; downloaded_at: string; imported_at: string; source: string }

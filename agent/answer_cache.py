@@ -35,7 +35,10 @@ from agent.prompts import SYSTEM_PROMPT
 from common.text import normalize
 from geo import db
 
-CACHE_VERSION = "5"   # 5: spatial association tools; imported business snapshots are never answer-cached.
+CACHE_VERSION = "8"   # 8: smaller site_finder reply, re-tuned evidence labels.
+#                       7: association rules learned from the big West Bank cities.
+#                       6: site_finder (business location ranking); never answer-cached.
+#                       5: spatial association tools; imported business snapshots are never answer-cached.
 #                       4: GeoMOLG layers (landuse questions keyed by their text)
 MAX_AGE_DAYS = 7
 ROOT = Path(__file__).resolve().parent.parent
@@ -209,8 +212,8 @@ def lookup(key: str, version: str) -> dict | None:
 
 
 def worth_saving(result: dict, error_messages: list[str]) -> bool:
-    if result.get("view", {}).get("association"):
-        return False   # imported snapshot version is separate from the general answer cache
+    if result.get("view", {}).get("association") or result.get("view", {}).get("site"):
+        return False   # imported snapshot version is separate from the general answer cache; site weights change
     answer = (result.get("answer") or "").strip()
     # An answer of the fallback model (notice "⏳ … usage limit") IS saved: its numbers come from the same
     # tools. With Groq's free tier the main model is often over its per-minute limit, so most answers do.

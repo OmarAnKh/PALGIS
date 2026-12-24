@@ -20,7 +20,8 @@ def test_tool_uses_calculated_evidence_and_stores_full_map(monkeypatch):
     monkeypatch.setattr(association, 'analyze', lambda *args, **kwargs: calculated.copy())
     tool = next(t for t in build_local_tools(None, session) if t.name == 'spatial_associations')
     result = json.loads(asyncio.run(tool.ainvoke({'categories': ['cafes', 'hairdressers'], 'target': 'hairdressers'})))
-    assert result['candidate_cell_count'] == 1 and result['rules'][0]['count'] == 6
+    assert result['candidate_cell_count'] == 1 and result['rules'][0]['city_cells_with_rule'] == 6
+    assert result['rules'][0]['support_percent'] == 10.0 and result['rules'][0]['confidence_percent'] == 60.0
     assert 'cells' not in result
     assert session.view['association']['cells'] == [{'id': 'one'}]
     assert session.log.entries[-1]['tool'] == 'spatial_associations'

@@ -6,9 +6,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, errorMessage } from '../api'
 import { useI18n } from '../i18n'
-import type { AppState, RoutePoints } from '../types'
+import type { AppState, RoutePoints, SiteCriterion } from '../types'
 
-export type Busy = null | 'ask' | 'area' | 'route' | 'report'
+export type Busy = null | 'ask' | 'area' | 'route' | 'report' | 'site'
 
 export function useConversation() {
   const { t, lang } = useI18n()
@@ -52,6 +52,9 @@ export function useConversation() {
     /** Remember the route's start (A) and end (B) set on the map (the study area does not change). */
     setRoutePoints: (points: RoutePoints) => run('route', () => api.setRoutePoints(points)),
     clear: () => run('area', api.clear),
+    /** Site finder: rank the areas again with new weights (preset = the business type's own weights). */
+    rerankSite: (weights: Record<SiteCriterion, number>, preset = false) =>
+      run('site', () => api.siteRerank(weights, preset)),
     /** Build the one-page report; it needs a locality as the study area. */
     buildReport: async (): Promise<boolean> => {
       if (state?.study_area?.kind !== 'locality') {

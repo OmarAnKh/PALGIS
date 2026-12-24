@@ -1,5 +1,5 @@
 // Every backend endpoint the app uses, as one typed function each (see backend/main.py).
-import type { AppState, DocumentInfo, Lang, Meta, RoutePoints, SystemStatus } from '../types'
+import type { AppState, DocumentInfo, Lang, Meta, RoutePoints, SiteCriterion, SystemStatus } from '../types'
 import { call } from './client'
 import type { AssociationOptions, AssociationResult, Category } from '../features/associations/types'
 
@@ -27,6 +27,9 @@ export const api = {
   setRoutePoints: (points: RoutePoints) =>
     call<AppState>('POST', '/route/points', { body: { start: points.start ?? null, end: points.end ?? null } }),
   clear: () => call<AppState>('POST', '/clear'),
+  // site finder: rank the last result again with new weights (no LLM; preset = back to the preset weights)
+  siteRerank: (weights: Record<SiteCriterion, number>, preset = false) =>
+    call<AppState>('POST', '/site/rerank', { body: { weights, preset } }),
   buildReport: (language: Lang) =>
     call<AppState>('POST', '/report', { body: { language }, timeoutMs: ANSWER_TIMEOUT_MS }),
   reportHtml: (lang: Lang) => call<string>('GET', `/report?lang=${lang}`),

@@ -31,7 +31,7 @@ from agent.osm_data import DEFAULT_GAP_M
 from agent.session import Session
 from arcgis_server import geomolg
 from common.text import normalize
-from geo import association, db, helpers, palestine, routing
+from geo import association, db, helpers, palestine, routing, site_selection
 from geo.business_categories import CATEGORIES
 
 FacilityType = Literal["schools", "health", "pharmacies", "parks"]
@@ -55,6 +55,7 @@ def osm_note(source: str) -> str:
     downloaded = day.group(0) if day else date.today().isoformat()   # no date = downloaded just now
     return (f"Mapped facilities from OpenStreetMap (may be incomplete), downloaded {downloaded}. "
             f"© OpenStreetMap contributors")
+PUBLIC_FACILITIES = ("schools", "health", "parks")   # site_finder ranks places for BUSINESSES only
 ROUTE_CANDIDATES = 15  # nearest facilities (straight line) compared by driving time
 LANDMARK_KM = 25       # route ends farther apart than this: a landmark name may be in another town
 LOCAL_SEARCH_DEG = 0.2  # ~20 km around the other end when a landmark is searched again
@@ -97,6 +98,42 @@ def facility_view(f: dict, facility_type: str) -> dict:
     return {"name": f.get("name", ""), "name_en": f.get("name_en", ""), "type": facility_type,
             "subtype": f.get("subtype", ""),
             "distance_m": round(f["distance_m"]) if f.get("distance_m") is not None else None}
+
+
+MODEL_TOP_N = 5   # the model names the top 3-5; all 10 are in the panel (fewer tokens: Groq 413)
+
+
+def site_row_for_model(row: dict, language: str) -> dict:
+    """One ranked area, short for the model: street in the reply language, empty fields left out."""
+    street = row["street"] if language == "ar" else (row["street_en"] or row["street"])
+    out = {"rank": row["rank"], "score": row["score"], "label": row["label"],
+           "street": street or f'{row["lat"]}, {row["lon"]}',
+           "rule": " + ".join(row["antecedent"]), "rule_confidence_percent": round(row["confidence"] * 100, 1),
+           "competitor_m": row["competitor_m"], "road_m": row["road_m"],
+           "zone": row["main_zone"], "zone_class": row["zone_class"]}
+    if row["building_percent"] is not None:
+        out["building_percent"] = row["building_percent"]
+    if row["neutral"]:
+        out["neutral"] = row["neutral"]
+    return out
+
+
+def rule_for_model(rule: dict) -> dict:
+    """A rule with ready-made percentages: the model must not turn fractions into % itself (golden rule 2)."""
+    out = {"rule": " + ".join(rule["antecedent"]) + " => " + rule["consequent"],
+           "support_percent": round(rule["support"] * 100, 1), "confidence_percent": round(rule["confidence"] * 100, 1),
+           "lift": round(rule["lift"], 2), "city_cells_with_rule": rule["count"]}
+    if "area_count" in rule:
+        out["area_cells_with_rule"] = rule["area_count"]
+    return out
+
+
+def short_source(source: dict | None) -> dict | None:
+    """Where the association rules come from, short for the model (city names, no populations)."""
+    if not source or source.get("kind") != "cities":
+        return source
+    return {"kind": "cities", "cities": [f'{c["name"]} / {c["name_en"]}' for c in source["cities"]],
+            "city_cells": source["cell_count"]}
 
 
 def area_names(area: dict) -> dict:
@@ -910,11 +947,17 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
             return dumps({"status": "not_available", "message": str(error)})
         result["study_area"] = S.study_area.copy()
         S.view["association"] = result
-        summary = {k: v for k, v in result.items() if k not in ("cells", "rules", "candidates", "study_area")}
+        summary = {k: v for k, v in result.items()
+                   if k not in ("cells", "rules", "candidates", "study_area", "snapshot", "parameters")}
+        summary["downloaded"] = str((result.get("snapshot") or {}).get("downloaded_at", ""))[:10]
+        summary["rule_source"] = short_source(result.get("rule_source"))
         summary.update({"rule_count": len(result.get("rules", [])),
-                        "rules": result.get("rules", [])[:12],
+                        "rules": [rule_for_model(r) for r in result.get("rules", [])[:8]],
                         "candidate_cell_count": len(result.get("candidates", [])),
-                        "note": "Mapped OSM co-occurrence only; not causation, demand or profitability. "
+                        "note": "Rules learned from the big West Bank cities (rule_source) and applied to this "
+                                "area: say so once, naming ONLY cities in rule_source.cities. Use the given percentages as they are; area_cells_with_rule = "
+                                "cells of THIS area where the rule is mapped. "
+                                "Mapped OSM co-occurrence only; not causation, demand or profitability. "
                                 "Missing mapped businesses may reflect incomplete mapping. Hairdressers include salons. "
                                 "Density and grid placement affect rules. Download time is not survey time. "
                                 "The full map and evidence are available on the Associations page. "
@@ -923,7 +966,153 @@ def build_local_tools(hub: MCPHub, S: Session) -> list:
                                               "cell_size_m": cell_size_m}, summary, started)
         return dumps(summary)
 
-    return [set_study_area, spatial_associations, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
+    # ------------------------------------------------------------ site finder (docs/site_selection_plan.md)
+    async def association_for(business: str, cell_size_m: int | None) -> tuple[dict, int | None]:
+        """The association analysis with `business` as target: 500 m first, 1,000 m when 500 m gives no
+        rule for it. -> (analysis, the cell size tried first when it was retried, else None)."""
+        sizes = [cell_size_m] if cell_size_m else [500, 1000]
+        analysis, retried = {}, None
+        for size in sizes:
+            analysis = await asyncio.to_thread(association.analyze, S.study_area["geometry"], list(CATEGORIES),
+                                               size, target=business)
+            if analysis.get("status") != "ok" or analysis.get("rules") or size == sizes[-1]:
+                break
+            retried = size
+        return analysis, retried
+
+    async def zoning_features(area: dict) -> tuple[list[dict] | None, str | None]:
+        """Master-plan zones (GeoMOLG landuse; the local snapshot when the live service is closed).
+        -> (features, None) or (None, why the zoning criterion is dropped)."""
+        if in_gaza(area):
+            return None, "gaza"
+        if hub is not None and hub.status.get("arcgis") == "disabled":
+            return None, "geomolg_unavailable"
+        bbox = area["bbox"]
+        started = time.time()
+        res = await asyncio.to_thread(geomolg.features_in_box, "landuse", bbox)
+        log("arcgis", "query features (GeoMOLG)", {"layer": "landuse", "bbox": [round(v, 4) for v in bbox]},
+            {k: res[k] for k in ("status", "count", "truncated", "source", "reason", "error") if k in res}, started)
+        if res.get("status") != "ok":
+            return None, "geomolg_unavailable"
+        return (None, "too_many_features") if res.get("truncated") else (res["features"], None)
+
+    @tool
+    async def site_finder(business: str, cell_size_m: Literal[500, 1000] | None = None) -> str:
+        """Best areas to OPEN a new business of one type in the study area, ranked (top 10 grid cells).
+        business: cafes, restaurants, hairdressers (includes salons), supermarkets, convenience, bakeries,
+        banks, clothes, pharmacies. NOT for public schools, health centres or parks (use coverage_gap). Uses the spatial association rules (a cell
+        must match a rule for the business and not have one yet), then distance to competitors, main roads,
+        master-plan zoning and building density. Leave cell_size_m empty (500 m, retried at 1 km).
+        Example: «أين أفضل مكان لفتح مقهى في رام الله؟»"""
+        if not S.study_area:
+            return dumps(need_area())
+        if business in PUBLIC_FACILITIES:
+            return dumps({"status": "public_facility", "instruction":
+                          "A public school, health centre or park is not a business: call coverage_gap instead "
+                          "(areas far from the existing mapped facilities)."})
+        if business not in CATEGORIES:
+            return dumps({"status": "unknown_business", "known": list(CATEGORIES),
+                          "instruction": "Pick the closest business type from the list, or ask the user."})
+        area, started = S.study_area, time.time()
+        try:
+            analysis, retried = await association_for(business, cell_size_m)
+        except QueryCanceled:
+            return dumps({"status": "not_available", "message":
+                          "Analysis timed out; reduce the area / انتهت مهلة التحليل؛ قلّل المنطقة"})
+        except (ValueError, db.DatabaseUnavailable) as error:
+            return dumps({"status": "not_available", "message": str(error)})
+        size = analysis.get("cell_size_m")
+        if analysis.get("status") != "ok" or not analysis.get("rules"):
+            status = analysis.get("status") if analysis.get("status") != "ok" else "no_rules"
+            messages = {
+                "no_rules": "The big West Bank cities the rules are learned from have no association rule for "
+                            "this business (tried 500 m and 1 km cells), so no area can be ranked by the rules. "
+                            "Say so; suggest exploring the rules on the Associations page.",
+                "insufficient_data": "The study area has no grid cells inside the business data coverage.",
+                "data_required": "The business snapshot is not imported: give the load_command."}
+            reply = {"status": status, "business": business, "cell_size_m": size,
+                     "load_command": analysis.get("load_command"), "message": messages.get(status, "")}
+            log("helpers", "site_finder", {"business": business, "cell_size_m": size}, reply, started)
+            return dumps(reply)
+        analysis["study_area"] = area.copy()
+        S.view["association"] = analysis          # the rules' evidence, on the Associations page
+        cells = site_selection.eligible_cells(analysis)
+        if not cells:
+            reply = {"status": "no_candidates", "business": business, "cell_size_m": size,
+                     "message": "Rules exist, but every cell matching them already has this business mapped. "
+                                "Say no candidate area was found by the rules; do not invent one."}
+            log("helpers", "site_finder", {"business": business, "cell_size_m": size}, reply, started)
+            return dumps(reply)
+        dropped = {}
+        try:
+            roads = await asyncio.to_thread(built_data.saved, "roads", area["bbox"], None)
+            buildings = await asyncio.to_thread(built_data.saved, "buildings", area["bbox"], None)
+        except db.DatabaseUnavailable as error:
+            return dumps({"status": "not_available", "message": str(error)})
+        if not roads:
+            dropped["roads"] = "not_loaded"
+        if not buildings:
+            dropped["buildings"] = "not_loaded"
+        zones, why = await zoning_features(area)
+        if why:
+            dropped["zoning"] = why
+        snapshot = analysis["snapshot"]
+        try:
+            measured = await asyncio.to_thread(site_selection.measure, cells, business, snapshot["id"],
+                                               roads and roads["fetch_key"], buildings and buildings["fetch_key"])
+            zoning = await asyncio.to_thread(site_selection.measure_zoning, cells, zones) if zones else None
+            competitors = await asyncio.to_thread(site_selection.competitors_in, area["geometry"], business,
+                                                  snapshot["id"])
+        except QueryCanceled:
+            return dumps({"status": "not_available", "message": "Measuring the cells timed out; reduce the area"})
+        except db.DatabaseUnavailable as error:
+            return dumps({"status": "not_available", "message": str(error)})
+        scored, dropped = site_selection.criteria(cells, measured, zoning, dropped)
+        site = {"id": int(time.time() * 1000), "target": business, "area": area_names(area),
+                "cell_size_m": size, "retried_cell_size": retried, "downloaded": snapshot["downloaded_at"][:10],
+                "cells": scored, "dropped": dropped, "eligible_count": len(scored),
+                "competitor_count": analysis["category_counts"].get(business, 0), "competitors": competitors,
+                "rule_total": len(analysis["rules"]), "preset": site_selection.preset_for(business),
+                "gaza": in_gaza(area),     # Gaza: PCBS population is a pre-war projection
+                "rule_source": analysis.get("rule_source")}
+        if area.get("kind") == "locality":
+            population = await latest_population(area["locality"]["pcbs_code"])
+            if population.get("status") == "ok":
+                site["population"] = {k: population.get(k) for k in ("value", "year", "data_type", "source_title")}
+        site_selection.apply_weights(site, site["preset"], "preset")
+        S.view["site"] = site
+        S.view["table"] = site_selection.table_for(site)
+        add_layer("area")
+        S.view["layers"].append(site_selection.layer_for(site))
+        top = [site_row_for_model(r, S.language) for r in site["ranking"][:MODEL_TOP_N]]
+        reply = {"status": "ok", "business": business, "study_area": S.area_name(), "cell_size_m": size,
+                 "retried_from_cell_size_m": retried, "eligible_cells": len(scored),
+                 "mapped_competitors_in_area": site["competitor_count"], "rules_for_business": site["rule_total"],
+                 "rule_source": short_source(analysis.get("rule_source")),
+                 "approximate_boundary": bool(S.study_area.get("approximate")),
+                 "weights_used": site["effective_weights"], "dropped_criteria": dropped,
+                 "top": top,       # population is shown in the panel and the report only: it is not scored
+                 "note": "Rules learned from the big West Bank cities (rule_source) and applied here: say so once, "
+                         "naming ONLY cities in rule_source.cities. If approximate_boundary: say the area is an "
+                         "approximate 2 km circle, so some areas may be in a neighbouring locality. Use the numbers "
+                         "as given. NEVER say or hint that a rule shows demand, customers or foot traffic; say e.g. "
+                         "'pharmacies are often mapped in cells that also have a supermarket'. Score 0-100 = weighted "
+                         "sum of rules (best rule's confidence), competition (farther from a mapped competitor = "
+                         "better), roads (nearer a main road = better), zoning (master plan; commercial best), "
+                         "buildings (mapped density). Dropped criteria: weight moved to the others; say which and why "
+                         "(not_loaded = OSM buildings not downloaded here, NOT 'none exist'; gaza = no GeoMOLG in Gaza; "
+                         "geomolg_unavailable; too_many_features = GeoMOLG download cut short; too_few_cells). "
+                         "neutral = criteria without data for that cell. zone: commercial, dense_housing, low_housing "
+                         "(or industry), other (not for shops); never call a housing zone commercial. label = evidence "
+                         "strength. Name the top 3-5 by street with score, label and rule. Areas to check on the "
+                         "ground, from MAPPED OpenStreetMap data: not demand, rent, premises or profit. Hairdressers "
+                         "include salons. The user can change the weights with the sliders under the answer. "
+                         f"Snapshot downloaded {site['downloaded']}." + (GAZA_OSM_NOTE if in_gaza(area) else "")}
+        log("helpers", "site_finder", {"business": business, "cell_size_m": size},
+            {"status": "ok", "eligible_cells": len(scored), "ranked": len(top), "dropped": dropped}, started)
+        return dumps(reply)
+
+    return [set_study_area, spatial_associations, site_finder, find_facilities, nearest_facilities, coverage_gap, built_up, buildings_near_road,
             fastest_route, facility_rates,
             locality_report, search_documents, geomolg_at_point, geomolg_in_area]
 

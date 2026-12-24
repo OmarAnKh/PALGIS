@@ -64,6 +64,10 @@
   --association-antecedent: #92400e;
   --association-candidate: #2d6a2d;
   --association-other: #526075;
+  /* site finder: evidence label of a ranked area */
+  --site-high: #15803d;
+  --site-medium: #b45309;
+  --site-low: #6b7280;
 }
 
 @theme inline {
@@ -189,6 +193,27 @@
 }
 .answer thead th { background: var(--muted); font-weight: 600; }
 .answer tbody tr:nth-child(even) { background: var(--muted); }
+
+/* Site finder panel (under the chat answer): weight sliders + ranked areas. */
+.site-panel h3 { display: flex; align-items: center; gap: .4rem; }
+.site-meta { font-size: .85rem; color: var(--muted-foreground); margin-block: .3rem .6rem; line-height: 1.6; }
+.site-dropped { background: var(--warning-bg); color: var(--warning); border-inline-start: 3px solid var(--warning-border);
+  padding: .4rem .7rem; font-size: .85rem; margin-block: .4rem; }
+.site-weights { display: grid; gap: .35rem; margin-block: .6rem; }
+.site-weights legend { font-weight: 600; margin-block-end: .3rem; }
+.site-weights label { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 3rem; align-items: center; gap: .6rem;
+  font-size: .85rem; }
+.site-weights input[type=range] { width: 100%; accent-color: var(--primary); }
+.site-weights output { text-align: end; font-variant-numeric: tabular-nums; }
+.site-weights .site-unused { opacity: .5; }
+.site-weights-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-block: .4rem; }
+.site-table td { vertical-align: top; }
+.site-label { display: inline-block; border-radius: 999px; padding: .05rem .55rem; font-size: .8rem; color: #fff; white-space: nowrap; }
+.site-label-high { background: var(--site-high); }
+.site-label-medium { background: var(--site-medium); }
+.site-label-low { background: var(--site-low); }
+.leaflet-tooltip.site-rank { background: #fff; border: 1px solid #333; border-radius: 999px; font-weight: 700;
+  padding: 0 .4rem; box-shadow: none; }
 
 /* Association workbench: controls beside a linked map and evidence table. */
 .association-page { max-width: 1600px; margin-inline: auto; padding: 1.5rem; }

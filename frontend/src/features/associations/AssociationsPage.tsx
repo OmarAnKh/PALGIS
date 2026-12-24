@@ -19,7 +19,7 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
   const [options, setOptions] = useState<AssociationOptions>({
     categories: initialResult?.category_counts ? Object.keys(initialResult.category_counts) : DEFAULT_CATEGORIES,
     cell_size_m: initialResult?.cell_size_m ?? 500, grid_shift: initialResult?.grid_shift ?? 0,
-    min_support: initialResult?.parameters?.min_support ?? 0.05,
+    min_support: initialResult?.parameters?.min_support ?? 0.02,   // geo/association.DEFAULT_SUPPORT
     min_confidence: initialResult?.parameters?.min_confidence ?? 0.6,
     min_lift: initialResult?.parameters?.min_lift ?? 1.1,
     min_count: initialResult?.parameters?.min_count ?? 5, target: initialResult?.target ?? null })
@@ -59,9 +59,9 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
       nearest: cell.nearest_target_m } }
   }) }
   function download() {
-    const rows = [['antecedent', 'consequent', 'support', 'confidence', 'lift', 'joint_count', 'antecedent_count', 'consequent_count'],
+    const rows = [['antecedent', 'consequent', 'support', 'confidence', 'lift', 'joint_count', 'antecedent_count', 'consequent_count', 'area_count'],
       ...rules.map((r) => [r.antecedent.join(' + '), r.consequent, r.support, r.confidence, r.lift,
-        r.count, r.antecedent_count, r.consequent_count])]
+        r.count, r.antecedent_count, r.consequent_count, r.area_count ?? ''])]
     const url = URL.createObjectURL(new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a'); link.href = url; link.download = 'palgis-association-rules.csv'; link.click()
     URL.revokeObjectURL(url)
@@ -128,6 +128,10 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
                 {t('assocSummary', { cells: result.cell_count ?? 0, empty: result.empty_cell_count ?? 0, rules: rules.length })}
                 <span>{t('assocDownloaded')}: {result.snapshot?.downloaded_at.slice(0, 10)}</span>
               </output>
+              {result.rule_source?.kind === 'cities' && <p className="association-note">{t('assocSource', {
+                cells: result.rule_source.cell_count, n: result.rule_source.cities?.length ?? 0,
+                year: result.rule_source.population_year ?? '', min: (result.rule_source.min_population ?? 0).toLocaleString('en'),
+                cities: (result.rule_source.cities ?? []).map((c) => pick(lang, c.name, c.name_en)).join(lang === 'ar' ? '، ' : ', ') })}</p>}
               <p className="association-note">{Object.entries(result.category_counts ?? {}).map(([key, count]) => `${name(key)}: ${count}`).join(' · ')}</p>
               {result.clipped_to_coverage && <p className="association-notice">{t('assocClipped')}</p>}
               {result.status === 'insufficient_data' && <p className="association-notice">{t('assocInsufficient', { n: result.minimum_cells ?? 20 })}</p>}
@@ -165,13 +169,14 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
                   <Button variant="outline" size="sm" onClick={download}><Download aria-hidden />{t('assocExport')}</Button></div>
                 <p className="association-note">{t('assocMetricHelp')}</p>
                 <div className="association-table-wrap"><table>
-                  <thead><tr><th>{t('assocRule')}</th><th>{t('assocSupport')}</th><th>{t('assocConfidence')}</th><th>{t('assocLift')}</th><th>{t('assocCount')}</th></tr></thead>
+                  <thead><tr><th>{t('assocRule')}</th><th>{t('assocSupport')}</th><th>{t('assocConfidence')}</th><th>{t('assocLift')}</th><th>{t('assocCount')}</th>{rules[0]?.area_count != null && <th>{t('assocAreaCount')}</th>}</tr></thead>
                   <tbody>{rules.map((r, i) => <tr key={i} className={i === selected ? 'selected' : ''}>
                     <td><button type="button" aria-pressed={i === selected} onClick={() => setSelected(i)}>
                       {r.antecedent.map(name).join(' + ')} <span aria-hidden> ⇒ </span> {name(r.consequent)}
                     </button></td>
                     <td>{(r.support * 100).toFixed(1)}%</td><td>{(r.confidence * 100).toFixed(1)}%</td><td>{r.lift.toFixed(2)}</td>
                     <td>{r.count} / {r.antecedent_count}</td>
+                    {r.area_count != null && <td>{r.area_count}</td>}
                   </tr>)}</tbody>
                 </table></div>
               </>}
