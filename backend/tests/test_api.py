@@ -35,7 +35,7 @@ def test_association_catalogue_and_validation(client):
     assert client.post('/api/associations/analyze', json=body).status_code == 422
     headers = {'X-Session-Id': 'association-no-area'}
     assert client.post('/api/associations/analyze', json=body, headers=headers).status_code == 400
-    assert client.post('/api/associations/analyze', json={**body, 'cell_size_m': 0}, headers=headers).status_code == 422
+    assert client.post('/api/associations/analyze', json={**body, 'radius_m': 0}, headers=headers).status_code == 422
 
 
 def test_association_endpoint_uses_selected_area(client, monkeypatch):

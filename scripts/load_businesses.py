@@ -64,6 +64,9 @@ def load():
     print(f"Snapshot {snapshot_id} committed; downloaded {downloaded.isoformat()}")
     for row in counts:
         print(f"  {row['category']}: {row['n']} mapped objects")
+    print("Building the big-city IDW baskets (and shuffles) the association rules are learned from…", flush=True)
+    from scripts import build_city_rules
+    build_city_rules.main()
 
 
 def main():

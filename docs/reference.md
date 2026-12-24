@@ -11,7 +11,7 @@ Contents: [Tools](#1-tools-the-model-can-call) · [MCP servers](#2-mcp-servers) 
 
 ## 1. Tools the model can call
 
-19 tools in total: 13 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
+20 tools in total: 14 written by us and 6 PCBS tools. Every tool also takes an optional `reason` (one sentence: why
 this step is needed).
 
 **Analysis tools** (`agent/tools.py`)
@@ -19,7 +19,8 @@ this step is needed).
 | Tool | Inputs | What it does |
 |---|---|---|
 | `set_study_area` | `locality_name` | Sets the study area to a locality (OSM outline, or an approximate 2 km circle) |
-| `spatial_associations` | `categories?`, `target?`, `cell_size_m=500` | Apriori spatial co-occurrence rules and optional candidate areas from the imported OSM business snapshot; full evidence on the Associations page |
+| `spatial_associations` | `categories?`, `target?`, `radius_m=500` (250 / 500 / 1,000) | Weighted (inverse-distance) Apriori co-occurrence rules that beat chance, and optional candidate points from the imported OSM business snapshot; full evidence on the Associations page |
+| `site_finder` | `business`, `radius_m?` (500, retried at 1,000) | Ranks the top 10 points (≥ 500 m apart) to open a new business: a point must match an association rule for it and have none within 100 m; score = weighted rules, distance to competitors and main roads, master-plan zoning, building density (`geo/site_selection.py`, plan in [site_selection_plan.md](site_selection_plan.md)); never answer-cached |
 | `find_facilities` | `facility_type`, `radius_m?` | Lists and counts mapped facilities in the study area, draws them |
 | `nearest_facilities` | `facility_type`, `n=3` | The n nearest facilities to the clicked point (or the locality centre), straight-line metres |
 | `coverage_gap` | `facility_type?`, `distance_m?` | Parts of the area farther than the distance from every facility: dunams and %, drawn in red |
@@ -92,7 +93,8 @@ the header `X-Session-Id: <uuid>`; the web app creates one per browser. `health`
 | POST | `/api/area/radius` ● | `{radius_m}` | Change the radius around the clicked point |
 | POST | `/api/route/points` ● | `{start: [lat, lon], end: [lat, lon]}` | Remember route points A and B (`null` removes one) |
 | GET | `/api/associations/categories` | – | The 12 business categories (key, Arabic / English name) |
-| POST | `/api/associations/analyze` ● | `{categories[], cell_size_m?, target?, grid_shift?, min_support?, min_confidence?, min_lift?, min_count?}` | Apriori association rules and candidate areas for the current study area (not answer-cached) |
+| POST | `/api/site/rerank` ● | `{weights: {rules, competition, roads, zoning, buildings}, preset?}` | Ranks the last `site_finder` result again with new weights (no database, no LLM); also updates that answer's report snapshot |
+| POST | `/api/associations/analyze` ● | `{categories[], radius_m?, target?, min_support?, min_confidence?, min_lift?, min_count?}` | Weighted Apriori rules (chance-tested) and candidate points for the current study area (not answer-cached) |
 | POST | `/api/clear` ● | – | Clear the conversation: study area, messages, answer reports |
 | POST | `/api/report` ● | `{language}` | Build the one-page report for the current locality |
 | GET | `/api/report` ● | `lang` | Locality report page (HTML) |
@@ -214,4 +216,4 @@ Run from the project folder. With Docker, prefix Python commands with `docker co
 | Saved results and OSM downloads | kept 7 days |
 | Sessions | in memory, forgotten after 12 hours unused |
 | Route speeds (km/h) | motorway 90 · trunk 70 · primary 55 · secondary 45 · tertiary 35 · unclassified 30 · residential 25 · service 15 · living street 10 · other 25 |
-| Association analysis | cell 500 m (choices 250 / 500 / 1,000) · min support 5% · min confidence 60% · min lift 1.1 · min 5 joint cells · itemsets up to 3 categories · needs ≥ 20 cells · caps 250 km², 5,000 cells, 45 s |
+| Association analysis | radius 500 m (choices 250 / 500 / 1,000) · weight min(1, 50 m / d) · min weighted support 1% · min weighted confidence 30% · min lift 1.0 · min 5 businesses · must beat 20 shuffles · itemsets up to 3 categories · candidates every 100 m (≤ 4,000), none within 100 m · caps 250 km², 45 s |

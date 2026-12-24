@@ -13,6 +13,12 @@ REASONS = {
         "step_ar": "تحليل الارتباط المكاني", "step_en": "Analyze spatial associations",
         "ar": "لاكتشاف فئات الأنشطة المسجّلة التي تتواجد معاً واستكشاف مناطق تطابق هذه الأنماط.",
         "en": "To find mapped categories that occur together and explore areas matching those patterns."},
+    "site_finder": {
+        "step_ar": "ترتيب أفضل المناطق لفتح النشاط", "step_en": "Rank the best areas for the business",
+        "ar": "لترتيب المناطق التي تطابق قواعد الارتباط ولا يوجد فيها النشاط بعد، حسب البعد عن المنافسين والطرق "
+              "الرئيسية والمخطط الهيكلي وكثافة المباني.",
+        "en": "To rank the areas that match the association rules and do not have the business yet, by distance "
+              "to competitors and main roads, master-plan zoning and building density."},
     # ---- PCBS (official statistics)
     "find_locality": {
         "step_ar": "البحث عن التجمع في قائمة الجهاز المركزي للإحصاء", "step_en": "Find the locality in the PCBS list",

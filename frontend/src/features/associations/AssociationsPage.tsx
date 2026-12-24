@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { GeoJSON, MapContainer, TileLayer, Tooltip } from 'react-leaflet'
-import type { FeatureCollection } from 'geojson'
+import { CircleMarker, GeoJSON, MapContainer, TileLayer, Tooltip } from 'react-leaflet'
 import { Network, Play, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage } from '../../api'
@@ -18,10 +17,11 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
   const catalogue = useQuery({ queryKey: ['association-categories'], queryFn: api.associationCategories })
   const [options, setOptions] = useState<AssociationOptions>({
     categories: initialResult?.category_counts ? Object.keys(initialResult.category_counts) : DEFAULT_CATEGORIES,
-    cell_size_m: initialResult?.cell_size_m ?? 500, grid_shift: initialResult?.grid_shift ?? 0,
-    min_support: initialResult?.parameters?.min_support ?? 0.05,
-    min_confidence: initialResult?.parameters?.min_confidence ?? 0.6,
-    min_lift: initialResult?.parameters?.min_lift ?? 1.1,
+    radius_m: initialResult?.radius_m ?? 500,
+    // defaults = geo/association.DEFAULT_* (chosen with the chance test)
+    min_support: initialResult?.parameters?.min_support ?? 0.01,
+    min_confidence: initialResult?.parameters?.min_confidence ?? 0.3,
+    min_lift: initialResult?.parameters?.min_lift ?? 1,
     min_count: initialResult?.parameters?.min_count ?? 5, target: initialResult?.target ?? null })
   const [result, setResult] = useState<AssociationResult | null>(initialResult ?? null)
   const [selected, setSelected] = useState(0)
@@ -49,19 +49,17 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
   }
   const rules = result?.rules ?? []
   const rule = rules[selected]
-  const candidates = new Set((result?.candidates ?? [])
-    .filter((c) => c.rule_indices.includes(selected)).map((c) => c.cell_id))
-  const cells: FeatureCollection = { type: 'FeatureCollection', features: (result?.cells ?? []).map((cell) => {
-    const hasA = rule && rule.antecedent.every((a) => cell.items.includes(a))
-    const hasB = rule && cell.items.includes(rule.consequent)
-    return { type: 'Feature', geometry: cell.geometry, properties: { id: cell.id, count: cell.object_count,
-      status: hasA && hasB ? 'both' : hasA ? 'antecedent' : 'other', candidate: candidates.has(cell.id),
-      nearest: cell.nearest_target_m } }
-  }) }
+  // the selected rule's candidates (strongest first, the server sends at most 500)
+  const candidates = (result?.candidates ?? []).filter((c) => c.rule_index === selected)
+  /** both / antecedent / other: what the selected rule finds within the radius of one business */
+  const status = (weights: Record<string, number>) => {
+    const hasA = rule && rule.antecedent.every((a) => a in weights)
+    return hasA && rule.consequent in weights ? 'both' : hasA ? 'antecedent' : 'other'
+  }
   function download() {
-    const rows = [['antecedent', 'consequent', 'support', 'confidence', 'lift', 'joint_count', 'antecedent_count', 'consequent_count'],
-      ...rules.map((r) => [r.antecedent.join(' + '), r.consequent, r.support, r.confidence, r.lift,
-        r.count, r.antecedent_count, r.consequent_count])]
+    const rows = [['antecedent', 'consequent', 'weighted_support', 'weighted_confidence', 'lift', 'times_chance', 'joint_count', 'antecedent_count', 'consequent_count', 'area_count'],
+      ...rules.map((r) => [r.antecedent.join(' + '), r.consequent, r.support, r.confidence, r.lift, r.times_chance ?? '',
+        r.count, r.antecedent_count, r.consequent_count, r.area_count ?? ''])]
     const url = URL.createObjectURL(new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a'); link.href = url; link.download = 'palgis-association-rules.csv'; link.click()
     URL.revokeObjectURL(url)
@@ -91,11 +89,8 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
                     setResult(null)
                   }} />{pick(lang, c.name_ar, c.name_en)}</label>)}
               </div>
-              <label>{t('assocCellSize')}<select value={options.cell_size_m} onChange={(e) => change('cell_size_m', Number(e.target.value))}>
+              <label>{t('assocRadius')}<select value={options.radius_m} onChange={(e) => change('radius_m', Number(e.target.value))}>
                 {[250, 500, 1000].map((s) => <option key={s} value={s}>{s} {t('assocMetres')}</option>)}
-              </select></label>
-              <label>{t('assocShift')}<select value={options.grid_shift} onChange={(e) => change('grid_shift', Number(e.target.value))}>
-                <option value={0}>{t('assocShiftNone')}</option><option value={0.5}>{t('assocShiftHalf')}</option>
               </select></label>
               <label>{t('assocTarget')}<select value={options.target ?? ''} onChange={(e) => change('target', e.target.value || null)}>
                 <option value="">{t('assocDiscoverOnly')}</option>
@@ -108,7 +103,7 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
                   onChange={(e) => change('min_confidence', Number(e.target.value) / 100)} /></label>
                 <label>{t('assocLift')}<input type="number" min={0} max={100} step={0.1} required value={options.min_lift}
                   onChange={(e) => change('min_lift', Number(e.target.value))} /></label>
-                <label>{t('assocMinimumCount')}<input type="number" min={2} max={5000} required value={options.min_count}
+                <label>{t('assocMinimumCount')}<input type="number" min={2} max={100000} required value={options.min_count}
                   onChange={(e) => change('min_count', Number(e.target.value))} /></label>
               </details>
               <Button type="submit" disabled={busy || !catalogue.data || options.categories.length < 2}>
@@ -123,35 +118,42 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
             {!result && !busy && !error && <div className="association-empty"><Network aria-hidden /><h2>{t('assocReady')}</h2><p>{t('assocReadyHint')}</p></div>}
             {result?.status === 'data_required' && <div className="association-notice"><h2>{t('assocDataRequired')}</h2>
               <p>{t('assocImportHint')}</p><pre dir="ltr">{result.load_command}</pre></div>}
-            {result?.cells && <>
+            {result?.points && <>
               <output className="association-summary">
-                {t('assocSummary', { cells: result.cell_count ?? 0, empty: result.empty_cell_count ?? 0, rules: rules.length })}
+                {t('assocSummary', { n: result.basket_count ?? 0, r: result.radius_m ?? 500, rules: rules.length })}
                 <span>{t('assocDownloaded')}: {result.snapshot?.downloaded_at.slice(0, 10)}</span>
               </output>
+              {result.rule_source?.kind === 'cities' && <p className="association-note">{t('assocSource', {
+                cells: result.rule_source.basket_count, n: result.rule_source.cities?.length ?? 0,
+                year: result.rule_source.population_year ?? '', min: (result.rule_source.min_population ?? 0).toLocaleString('en'),
+                cities: (result.rule_source.cities ?? []).map((c) => pick(lang, c.name, c.name_en)).join(lang === 'ar' ? '، ' : ', ') })}</p>}
               <p className="association-note">{Object.entries(result.category_counts ?? {}).map(([key, count]) => `${name(key)}: ${count}`).join(' · ')}</p>
               {result.clipped_to_coverage && <p className="association-notice">{t('assocClipped')}</p>}
-              {result.status === 'insufficient_data' && <p className="association-notice">{t('assocInsufficient', { n: result.minimum_cells ?? 20 })}</p>}
+              {result.rule_source?.kind === 'cities' && <p className="association-note">{t('assocChance', {
+                kept: rules.length, all: result.rule_source.rules_before_chance_test ?? rules.length,
+                n: result.rule_source.shuffles ?? 20 })}</p>}
+              {result.status === 'insufficient_data' && <p className="association-notice">{t('assocInsufficient', { n: result.minimum_baskets ?? 20 })}</p>}
               {result.status === 'ok' && !rules.length && <p className="association-notice">{t('assocNoRules')}</p>}
               <div className="association-map">
-                <MapContainer key={result.snapshot?.id + ':' + result.cell_size_m + ':' + result.grid_shift}
+                <MapContainer key={result.snapshot?.id + ':' + result.radius_m}
                   bounds={[[area.bbox[0], area.bbox[1]], [area.bbox[2], area.bbox[3]]]} scrollWheelZoom>
                   <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap contributors" />
                   <GeoJSON key={`area-${lang}`} data={area.geometry} style={{ color: 'var(--primary)', weight: 2, fillOpacity: 0 }}>
                     <Tooltip>{pick(lang, area.name, area.name_en)}</Tooltip>
                   </GeoJSON>
-                  <GeoJSON key={`${selected}-${lang}-${result.cell_count}`} data={cells}
-                    style={(f) => ({ color: f?.properties?.candidate ? 'var(--association-candidate)' :
-                      f?.properties?.status === 'both' ? 'var(--association-both)' :
-                      f?.properties?.status === 'antecedent' ? 'var(--association-antecedent)' : 'var(--association-other)',
-                      weight: 1, fillOpacity: f?.properties?.status === 'other' ? 0.08 : 0.4 })}
-                    onEachFeature={(f, layer) => {
-                      const p = f.properties
-                      const tooltip = document.createElement('div')
-                      tooltip.textContent = `${p.id} — ${t('assocObjectCount', { n: p.count })}` +
-                        (p.candidate ? ` — ${t('assocCandidate')}` : '') +
-                        (p.candidate && p.nearest != null ? ` — ${t('assocNearest', { d: p.nearest })}` : '')
-                      layer.bindTooltip(tooltip)
-                    }} />
+                  {candidates.map((c, i) => (
+                    <CircleMarker key={`c-${selected}-${i}`} center={[c.lat, c.lon]} radius={3}
+                      pathOptions={{ color: 'var(--association-candidate)', weight: 0, fillOpacity: 0.25 + 0.6 * c.strength }}>
+                      <Tooltip>{t('assocCandidate')}</Tooltip>
+                    </CircleMarker>))}
+                  {result.points.map((p) => {
+                    const s = status(p.weights)
+                    return (
+                      <CircleMarker key={`${selected}-${p.id}`} center={[p.lat, p.lon]} radius={s === 'other' ? 3 : 5}
+                        pathOptions={{ color: `var(--association-${s})`, weight: 1, fillOpacity: s === 'other' ? 0.3 : 0.8 }}>
+                        <Tooltip>{p.own.map(name).join(' + ')} — {t('assocNearby', { n: Object.keys(p.weights).length })}</Tooltip>
+                      </CircleMarker>)
+                  })}
                 </MapContainer>
               </div>
               <div className="association-legend">
@@ -165,17 +167,22 @@ export default function AssociationsPage({ area, initialResult, onChooseArea }: 
                   <Button variant="outline" size="sm" onClick={download}><Download aria-hidden />{t('assocExport')}</Button></div>
                 <p className="association-note">{t('assocMetricHelp')}</p>
                 <div className="association-table-wrap"><table>
-                  <thead><tr><th>{t('assocRule')}</th><th>{t('assocSupport')}</th><th>{t('assocConfidence')}</th><th>{t('assocLift')}</th><th>{t('assocCount')}</th></tr></thead>
+                  <thead><tr><th>{t('assocRule')}</th><th>{t('assocSupport')}</th><th>{t('assocConfidence')}</th><th>{t('assocLift')}</th>
+                    {rules[0]?.times_chance != null && <th>{t('assocTimesChance')}</th>}<th>{t('assocCount')}</th>
+                    {rules[0]?.area_count != null && <th>{t('assocAreaCount')}</th>}</tr></thead>
                   <tbody>{rules.map((r, i) => <tr key={i} className={i === selected ? 'selected' : ''}>
                     <td><button type="button" aria-pressed={i === selected} onClick={() => setSelected(i)}>
                       {r.antecedent.map(name).join(' + ')} <span aria-hidden> ⇒ </span> {name(r.consequent)}
                     </button></td>
                     <td>{(r.support * 100).toFixed(1)}%</td><td>{(r.confidence * 100).toFixed(1)}%</td><td>{r.lift.toFixed(2)}</td>
+                    {r.times_chance != null && <td>×{r.times_chance.toFixed(2)}</td>}
                     <td>{r.count} / {r.antecedent_count}</td>
+                    {r.area_count != null && <td>{r.area_count}</td>}
                   </tr>)}</tbody>
                 </table></div>
               </>}
-              {result.target && <p>{t('assocCandidateCount', { n: candidates.size, type: name(result.target) })}</p>}
+              {result.target && <p>{t('assocCandidateCount', { n: candidates.length, all: result.candidate_count ?? 0,
+                type: name(result.target), s: result.sample_spacing_m ?? 100 })}</p>}
             </>}
             <p className="association-note association-limit">{t('assocLimit')}</p>
           </section>

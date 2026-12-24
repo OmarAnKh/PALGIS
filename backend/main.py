@@ -33,7 +33,7 @@ from agent.tools import build_local_tools
 from backend import ai_report, answer_report
 from backend import report as report_page
 from backend.sessions import SESSION_ID, UserState, area_json, get_user, state_json
-from geo import association, db, helpers, routing
+from geo import association, db, helpers, routing, site_selection
 from geo.business_categories import catalogue
 from geo.db import DatabaseUnavailable
 
@@ -134,13 +134,39 @@ class ReportBody(BaseModel):
 
 class AssociationBody(BaseModel):
     categories: list[str] = Field(min_length=2, max_length=12)
-    cell_size_m: Literal[250, 500, 1000] = 500
-    grid_shift: Literal[0, 0.5] = 0
-    min_support: float = Field(default=0.05, gt=0, le=1)
-    min_confidence: float = Field(default=0.6, ge=0, le=1)
-    min_lift: float = Field(default=1.1, ge=0, le=100)
-    min_count: int = Field(default=5, ge=2, le=5000)
+    radius_m: Literal[250, 500, 1000] = 500
+    min_support: float = Field(default=association.DEFAULT_SUPPORT, gt=0, le=1)
+    min_confidence: float = Field(default=association.DEFAULT_CONFIDENCE, ge=0, le=1)
+    min_lift: float = Field(default=association.DEFAULT_LIFT, ge=0, le=100)
+    min_count: int = Field(default=association.DEFAULT_MIN_COUNT, ge=2, le=100_000)
     target: str | None = None
+
+
+class SiteWeightsBody(BaseModel):
+    """New weights for the site finder's criteria (any scale, e.g. 0-100); missing = 0."""
+    weights: dict[Literal["rules", "competition", "roads", "zoning", "buildings"], float]
+    preset: bool = False     # True = these are the business type's preset weights again
+
+
+@app.post("/api/site/rerank")
+def site_rerank(body: SiteWeightsBody, user: UserState = Depends(current_user)):
+    """Rank the last site-finder result again with new weights (no database, no LLM: geo/site_selection.rank).
+    The answer's report snapshot is updated too, so the printable report shows the final weights."""
+    with user.lock:
+        site = user.session.view.get("site")
+        points = user.session.site_points.get(site["id"]) if site else None
+        if not site or points is None:
+            raise HTTPException(404, "No site-finder result to re-rank / لا توجد نتيجة لإعادة ترتيبها")
+        site_selection.apply_weights(site, points, body.weights, "preset" if body.preset else "user")
+        view = user.session.view
+        view["table"] = site_selection.table_for(site)
+        view["layers"] = [x for x in view.get("layers", []) if x["kind"] != "site"] + [site_selection.layer_for(site)]
+        for snap in reversed(user.answer_reports):
+            if snap and (snap["view"].get("site") or {}).get("id") == site["id"]:
+                snap["view"].update(copy.deepcopy({k: view[k] for k in ("site", "table", "layers")}))
+                snap.pop("ai_report", None)      # the AI text described the old ranking
+                break
+        return state_json(user)
 
 
 @app.get("/api/associations/categories")
@@ -155,7 +181,7 @@ def association_analysis(body: AssociationBody, user: UserState = Depends(curren
     if not area:
         raise HTTPException(400, "Select a study area first / اختر منطقة الدراسة أولاً")
     try:
-        result = association.analyze(area["geometry"], **body.model_dump())
+        result = association.for_view(association.analyze(area["geometry"], **body.model_dump()))
     except QueryCanceled as error:
         raise HTTPException(400, "Analysis timed out; reduce the area or categories / "
                             "انتهت مهلة التحليل؛ قلّل المنطقة أو الفئات") from error

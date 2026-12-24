@@ -81,9 +81,9 @@ included; see [§11](#11-risks-limitations-and-technical-debt)).
 
 | Problem | Approach |
 |---|---|
-| Understand free-form Arabic / English questions | An LLM **agent** (LangChain `create_agent` + Groq `gpt-oss-120b`) chooses among 19 tools |
+| Understand free-form Arabic / English questions | An LLM **agent** (LangChain `create_agent` + Groq `gpt-oss-120b`) chooses among 20 tools |
 | Correct numbers | The model never computes: tools run tested SQL in **PostGIS**, measured in EPSG:32636 (metres) |
-| Find services / businesses that cluster together | **Apriori** association rules over an imported OSM category snapshot, on a metric grid in PostGIS; evidence of mapped co-occurrence only (not demand or profit) |
+| Find services / businesses that cluster together | **Apriori** association rules over an imported OSM category snapshot, with inverse-distance baskets in PostGIS; evidence of mapped co-occurrence only (not demand or profit) |
 | Connect different data sources the same way | **MCP servers** for PCBS, documents, OSM and ArcGIS, started once and kept open |
 | Answer rules questions without inventing | **Hybrid RAG** (vectors + BM25) over the official PDFs; answers cite title, page and article |
 | Driving routes | **pgRouting** on the OSM road network (Dijkstra, time cost from speed per road class) |
@@ -182,14 +182,31 @@ rules); the other layers stay "not available" until the service reopens. Diagram
 ![Associations analysis](diagrams/img/sequence_associations.png)
 
 The Associations page — and the `spatial_associations` chat tool — use a separate engine (`geo/association.py`) with
-no LLM and no Groq key. From one consistent PostGIS snapshot it clips the study area to coverage, lays a metric grid
-(250 / 500 / 1,000 m) and makes each cell a **basket** of the mapped OSM categories in it (empty cells included).
-**Apriori** mines itemsets of up to three categories and returns rules with support, confidence and lift. With a
-target category it also returns candidate cells (categories match a rule's antecedent, no mapped target in the cell
-yet) and the straight-line distance to the nearest mapped target. Analyses are capped (≤ 250 km², ≤ 5,000 cells,
-45 s) and are **never answer-cached** — a rule is evidence of mapped co-occurrence, not demand or profitability. The
+no LLM and no Groq key. From one consistent PostGIS snapshot it makes each mapped business a **basket**: its own categories
+weigh 1, every other category `min(1, 50 m / distance to its nearest point)`, 0 beyond the radius (250 / 500 /
+1,000 m). **Weighted Apriori** mines itemsets of up to three categories (an itemset weighs as much as its lightest
+member) and returns rules with weighted support, confidence and lift. The rules are mined from the stored baskets of
+the **big West Bank cities** (PCBS 2026 population ≥ 40,000 with a real outline; `geo/city_rules.py`, table
+`city_idw_baskets`) and only applied to the study area, so villages get results too. A rule is kept only if its lift
+beats the same rule in all 20 shuffles of the city categories (`times_chance` = lift ÷ mean shuffled lift). With a
+target category it also returns candidate points (sample points every 100 m where a rule matches and no target is
+mapped within 100 m). Analyses are capped (≤ 250 km², 45 s) and are **never answer-cached** — a rule is evidence of mapped co-occurrence, not demand or profitability. The
 imported snapshot (`business_snapshots` / `business_points`) is separate from the on-demand OSM caches and is not
 cleared by `--clear-cache`. Method, denominator and evaluation: [spatial_associations.md](spatial_associations.md).
+
+### 6.6 Site finder (`site_finder` tool, `POST /api/site/rerank`)
+
+A decision-support step on top of 6.5 for «where should I open a café?». `site_finder` runs the association analysis
+with the business as target (500 m radius, retried at 1,000 m when 500 m gives no rule for it). A sample point is
+**eligible** only if a rule for the business matches it and the business is not mapped within 100 m.
+`geo/site_selection.py` measures each eligible point in PostGIS (distance to the nearest mapped competitor and main
+road; building footprint share and master-plan zone share in a 100 m circle — streets left out) and scores it 0–100 as
+a weighted sum of five criteria (rules = strength of the best matching rule, competition, roads, zoning, buildings). Weights start from a
+preset per business type; a criterion with no data for the area is dropped and its weight shared among the others
+(said in the answer). The top 10 points at least 500 m apart are listed with a High / Medium / Low evidence
+label. The sliders under the answer call `/api/site/rerank`, which re-ranks with the same pure function (no database,
+no LLM) and updates the answer's report. Population is shown as context, not scored (one figure for the whole
+locality). Decisions: [site_selection_plan.md](site_selection_plan.md).
 
 ---
 
@@ -317,7 +334,8 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | Census 2017 | Only Ramallah & Al-Bireh governorate | Add other governorates' tables |
 | East Jerusalem (J1) | Not covered | Not in PCBS locality tables or OSM governorate outlines |
 | "Best place to build" | Based only on distance to existing facilities (coverage gap); no land use, slope, price or ownership | Stated in the answer; combine with GeoMOLG zones (`geomolg_in_area`) and population density later |
-| Spatial associations | Rules are mapped OSM co-occurrence, not demand, profitability or premises availability; sensitive to grid size and placement; download time is not the survey date; hairdressers include salons | Stated on the Associations page and in the tool note; a candidate is an area to investigate, not a ranked site; validate in the field (see [spatial_associations.md](spatial_associations.md)) |
+| Spatial associations | Rules are mapped OSM co-occurrence, not demand, profitability or premises availability; sensitive to the radius and to dense city centres (hence the chance test); download time is not the survey date; hairdressers include salons | Stated on the Associations page and in the tool note; a candidate is an area to investigate; validate in the field (see [spatial_associations.md](spatial_associations.md)) |
+| Site finder | The ranking adds roads, zoning, buildings and competitors to the rules, but still has no demand, footfall, rent, premises or profit data; weights are presets, not calibrated; buildings exist only where loaded (Ramallah & Al-Bireh, Nablus); zoning is West Bank only; labels are a first proposal | Stated in the answer, the panel and the report; the user can change the weights; dropped criteria are named; an area is something to visit, not a site to sign for. The answer-cache meaning has no business-type field («open a café» and «open a bakery» could share a key); harmless while site answers are never saved |
 | Routing | Estimated times, no traffic, one-way streets and checkpoints ignored, Gaza ↔ West Bank refused | Stated in every route answer |
 | GeoMOLG layers | The ArcGIS services need a token. The account we were given is still refused (401 "Invalid credentials"), so the app runs on the **public viewer token** instead (no account; it is the portal's own). GeoMOLG also closes to the public most mornings — only the master-plan land-use layer then falls back to the local `master_plan` snapshot; the other layers say "not available". Field names in `layers.csv` come from the public viewer configuration; West Bank only | Ask the Ministry for a working ArcGIS Server account (then `GEOMOLG_USERNAME`/`PASSWORD` + `scripts.check_servers`); add a snapshot of more layers if needed |
 | Groq free tier | About 10–20 new questions per day per model at heavy use | Saved results; shorter prompt; paid tier |
@@ -333,7 +351,7 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | Agent | The LLM plus the tools it can call in a loop until it can answer |
 | Apriori | A classic algorithm that finds sets of items that often occur together, then association rules between them |
 | Association rule | "An area with A (and B) tends to also have C", measured by support, confidence and lift |
-| Basket (grid cell) | One grid cell's set of mapped categories — the unit of the association analysis (empty cells included) |
+| Basket (IDW) | One mapped business with a weight 0–1 per category nearby (1 within 50 m, falling with distance, 0 beyond the radius) — the unit of the association analysis |
 | Coverage gap | Part of a study area farther than a set straight-line distance from every mapped facility |
 | Dunam (دونم) | 1,000 m² |
 | EPSG:4326 / EPSG:32636 | Longitude/latitude (storage, display) / UTM zone 36N in metres (measurement) |
@@ -343,6 +361,6 @@ ambiguous, the model asked a question back while on the rate-limited fallback mo
 | pgRouting | PostgreSQL extension for shortest / fastest path on a road network |
 | RAG | Retrieval-augmented generation: search documents, then answer from the passages found |
 | RRF | Reciprocal-rank fusion: merges the vector and keyword search rankings |
-| Support / confidence / lift | Support = share of all cells with every item; confidence = share of the antecedent's cells that also have the consequent; lift = confidence ÷ the consequent's overall frequency (> 1 = more than chance) |
+| Support / confidence / lift | Weighted: support = summed itemset weight ÷ all baskets; confidence = weight of the whole rule ÷ weight of the antecedent; lift = confidence ÷ the consequent's overall frequency (> 1 = more than chance) |
 | Study area (منطقة الدراسة) | The area an analysis runs on: a locality, a clicked point with a radius, or a drawn polygon |
 | Saved result (⚡) | An answer reused from the answer cache instead of running the tools again |

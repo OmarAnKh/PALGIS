@@ -82,8 +82,8 @@ appear in the same places — and, if you choose a target, areas that match thos
 
 1. On the Assistant map, choose a locality or draw an area (the page uses your current study area).
 2. Open **Associations**. Choose at least two categories (schools, health, pharmacies, parks, hairdressers / salons,
-   cafés, restaurants, supermarkets, convenience shops, bakeries, banks, clothing shops) and a cell width (250, 500
-   or 1,000 m). To explore locations for a new business, also choose a **target** category.
+   cafés, restaurants, supermarkets, convenience shops, bakeries, banks, clothing shops) and a neighbour radius (250, 500
+   or 1,000 m: nearer businesses weigh more). To explore locations for a new business, also choose a **target** category.
 3. Click **Analyze associations**. Select a rule to see where it holds on the map; **Export CSV** saves the rules.
 
 Read the results as **evidence, not advice**: they show where mapped businesses occur together, not customer demand,
@@ -92,6 +92,14 @@ hairdressers include salons; a candidate is an area to look into, not a ranked s
 (support, confidence, lift) and an evaluation are in [spatial_associations.md](spatial_associations.md).
 If the page says the business data must be imported, ask whoever set up the app to run the importer (see the
 [setup guide](setup_guide.md)).
+
+**Where should I open a business?** Ask in the chat, e.g. «أين أفضل مكان لفتح مقهى في رام الله؟» or "Where should I
+open a pharmacy in Nablus?". The answer lists the best areas (numbered squares on the map, 1 = best) with a score out
+of 100, an evidence label (High / Medium / Low) and the rule behind each. Under the answer, sliders set how much each
+criterion counts (association rules, distance from competitors, a main road nearby, master-plan zoning, building
+density); the list and the map update at once, and **Back to the preset** restores the suggested weights. The printable
+report uses the weights shown. A listed area is a place to visit and check (premises, rent, licences), not a promise
+of customers.
 
 ## 7. Good to know (limits)
 

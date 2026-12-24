@@ -35,6 +35,7 @@ load_dotenv()
 
 MAX_TOOL_CALLS = 6
 HISTORY_TURNS = 4          # previous question/answer pairs sent to the model (tool results are dropped)
+HISTORY_ANSWER_CHARS = 600 # each previous answer is cut to this (Groq free tier: ~8,000 tokens per request)
 DESCRIPTION_CHARS = 400    # keep tool descriptions short (Groq token limits)
 # MCP tools given to the model directly (None = all tools of that server). The ArcGIS (GeoMOLG) tools are
 # used through our own geomolg_at_point / geomolg_in_area tools (agent/tools.py), which add the map and table.
@@ -47,14 +48,18 @@ MESSAGES = {
            "no_key": "⚠️ لم يُضبط مفتاح GROQ_API_KEY في ملف ‎.env. أضف المفتاح ثم أعد تشغيل التطبيق.",
            "bad_key": "⚠️ مفتاح Groq غير صالح. تحقّق من GROQ_API_KEY في ملف ‎.env.",
            "error": "⚠️ حدث خطأ أثناء معالجة السؤال: {error}",
-           "no_answer": "لم أتمكن من صياغة إجابة. حاول إعادة صياغة السؤال."},
+           "no_answer": "لم أتمكن من صياغة إجابة. حاول إعادة صياغة السؤال.",
+           "too_large": "⚠️ السؤال يحتاج بيانات أكثر مما يسمح به حدّ Groq لكل طلب. جرّب منطقة أصغر أو سؤالاً أبسط، "
+                        "أو اسأل عن شيء واحد في كل مرة."},
     "en": {"rate_limit": "⏳ The Groq usage limit was reached; switching to the fallback model, so the answer may "
                          "take longer.",
            "rate_limit_final": "⚠️ The Groq usage limit has been exceeded for now. Please wait a minute and try again.",
            "no_key": "⚠️ GROQ_API_KEY is not set in the .env file. Add the key and restart the app.",
            "bad_key": "⚠️ The Groq key is not valid. Check GROQ_API_KEY in the .env file.",
            "error": "⚠️ Something went wrong while answering the question: {error}",
-           "no_answer": "I could not write an answer. Please rephrase the question."},
+           "no_answer": "I could not write an answer. Please rephrase the question.",
+           "too_large": "⚠️ This question needs more data than Groq allows in one request. Try a smaller area or a "
+                        "simpler question, or ask about one thing at a time."},
 }
 LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
 REASON_HELP = "One short sentence in the reply language: why this step is needed for the user's question."
@@ -118,20 +123,21 @@ class PalGISAgent:
         return [with_reason(t) for t in tools]
 
     # ------------------------------------------------------------ one question
-    def _messages(self, S: Session, question: str) -> list:
+    def _messages(self, S: Session, question: str, lean: bool = False) -> list:
+        """History + the question. lean=True (after a 413 "request too large") sends no history."""
         msgs = []
-        for q, a in S.history[-HISTORY_TURNS:]:
-            msgs += [HumanMessage(q), AIMessage(a)]
+        for q, a in ([] if lean else S.history[-HISTORY_TURNS:]):
+            msgs += [HumanMessage(q), AIMessage(a[:HISTORY_ANSWER_CHARS])]
         msgs.append(HumanMessage(f"[{S.describe_area()} Reply language: {LANGUAGE_NAMES[S.language]}.]"
                                  f"\n\n{question}"))
         return msgs
 
-    async def _run(self, model: str, S: Session, question: str) -> str:
+    async def _run(self, model: str, S: Session, question: str, lean: bool = False) -> str:
         llm = ChatGroq(model=model, temperature=0, max_retries=3, api_key=self.api_key)
         graph = create_agent(llm, self.tools_for(S), system_prompt=SYSTEM_PROMPT,
                              middleware=[ToolCallLimitMiddleware(run_limit=MAX_TOOL_CALLS,
                                                                  exit_behavior="continue")])
-        state = await graph.ainvoke({"messages": self._messages(S, question)},
+        state = await graph.ainvoke({"messages": self._messages(S, question, lean)},
                                     config={"recursion_limit": 2 * MAX_TOOL_CALLS + 6})
         called = [c["name"] for m in state["messages"] if isinstance(m, AIMessage) for c in m.tool_calls]
         for msg in reversed(state["messages"]):
@@ -140,15 +146,23 @@ class PalGISAgent:
         return MESSAGES[S.language]["no_answer"], called
 
     async def _ask_with_retries(self, S: Session, question: str) -> tuple:
-        """Returns ((answer, tools_called), model_used, notice). Handles rate limits and malformed tool calls."""
-        model, notice, retried_tool_error = self.model, "", False
+        """Returns ((answer, tools_called), model_used, notice). Handles rate limits, requests that are too
+        large (413) and malformed tool calls."""
+        model, notice, retried_tool_error, lean = self.model, "", False, False
         while True:
             try:
-                return await self._run(model, S, question), model, notice
+                return await self._run(model, S, question, lean), model, notice
             except groq.RateLimitError:
                 if model == self.fallback_model:
                     return (MESSAGES[S.language]["rate_limit_final"], []), model, notice
                 model, notice = self.fallback_model, MESSAGES[S.language]["rate_limit"]   # switch once
+            except groq.APIStatusError as e:
+                # 413 = one request is bigger than the per-minute token limit: try once more without the history
+                if e.status_code != 413:
+                    raise
+                if lean:
+                    return (MESSAGES[S.language]["too_large"], []), model, notice
+                lean = True
             except groq.BadRequestError as e:
                 # the model produced malformed tool arguments: retry once
                 if "tool_use_failed" in str(e) and not retried_tool_error:

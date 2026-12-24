@@ -20,6 +20,8 @@ import matplotlib.pyplot as plt
 from backend import report as locality_report
 from backend.report import COLORS, GOVERNORATES_EN, _plot_geom, _png, _polygons
 from geo import palestine
+from geo.business_categories import CATEGORIES
+from geo.site_selection import ZONE_CLASS_NAMES
 
 e = html.escape
 
@@ -82,6 +84,32 @@ LABELS = {
                    "مع البيانات.",
         "ai_image": " وصورة الخريطة", "ai_removed": " حُذفت {n} جملة لأنها تضمّنت أرقاماً غير موجودة في البيانات.",
         "ai_unavailable": "تعذّر إعداد النص بالذكاء الاصطناعي ({reason})، لذا يعرض التقرير الإجابة والبيانات فقط.",
+        # site finder (geo/site_selection.py)
+        "site_title": "أفضل الأماكن لفتح: {type} ({n} من {m} نقطة مطابقة، نصف قطر {d} م)",
+        "col_rank": "#", "col_place": "المكان (أقرب شارع)", "col_score": "الدرجة /100", "col_evidence": "قوة الدليل",
+        "col_rule": "أقوى قاعدة (الثقة الموزونة، × الصدفة)", "col_competitor": "أقرب منافس", "col_road": "طريق رئيسي",
+        "col_zone": "التصنيف في المخطط", "col_buildings": "المباني (%)", "no_street": "بدون شارع مسمّى",
+        "site_weights": "الأوزان المستخدمة", "site_user": "(عدّلها المستخدم بعد الإجابة)",
+        "site_preset": "(الأوزان المقترحة لهذا النشاط)",
+        "site_dropped": "لم يُستخدم «{c}»: {why}؛ وُزّع وزنه على المعايير الأخرى.",
+        "site_retried": "لا توجد قاعدة عند نصف قطر {a} م، فاستُخدم {b} م.",
+        "site_method": "كل نقطة (كل {s} م) سلّة بالأنشطة المسجّلة ضمن {r} م، والأقرب وزنه أكبر (عكس المسافة). "
+                       "كل قاعدة تفوّقت على نفس القاعدة في 20 خلطاً عشوائياً للفئات؛ «× الصدفة» = كم مرة يزيد الرفع عن الخلط.",
+        "site_criteria": {"rules": "قواعد الارتباط", "competition": "البعد عن المنافسين", "roads": "القرب من طريق رئيسي",
+                          "zoning": "المخطط الهيكلي", "buildings": "كثافة المباني"},
+        "site_drop": {"not_loaded": "لا توجد بيانات محمّلة لهذه المنطقة", "gaza": "جيومولج يغطي الضفة الغربية فقط",
+                      "geomolg_unavailable": "جيومولج غير متاح حالياً",
+                      "too_few_points": "البيانات متوفرة لعدد قليل جداً من الأماكن",
+                      "too_many_features": "تحميل بيانات جيومولج لم يكتمل (عدد الأشكال كبير جداً)"},
+        "site_source": "القواعد مستخرجة من الأنشطة المسجّلة في {n} مدن كبرى في الضفة الغربية: {cities}.",
+        "site_population": "عدد السكان: {n} ({year}، إسقاطات الجهاز المركزي للإحصاء{prewar})؛ للسياق فقط، لا يدخل في الدرجة.",
+        "site_prewar": "، إسقاط من قبل الحرب",
+        "site_labels": {"high": "عالية", "medium": "متوسطة", "low": "منخفضة"},
+        "legend_site": "مكان مرتب ({l})", "legend_competitor": "منافس مسجّل",
+        "site_limits": "ترتيب الأماكن مبني على تواجد الأنشطة المسجّلة قرب بعضها في OpenStreetMap (قواعد الارتباط) والبعد "
+                       "عن المنافسين والطرق الرئيسية والمخطط الهيكلي وكثافة المباني (ضمن 100 م): هي أماكن للتحقق منها "
+                       "ميدانياً، وليست دليلاً على الطلب أو الإيجار أو توفر محل أو الربح. «?» = لا بيانات للمكان "
+                       "(تُحسب متوسطة).",
         "ai_reasons": {"no_key": "لم يُضبط مفتاح Groq", "bad_key": "مفتاح Groq غير صالح",
                        "rate_limit": "تم تجاوز حدّ الاستخدام لدى Groq، أعد المحاولة بعد دقيقة",
                        "error": "تعذّر الاتصال بنموذج الذكاء الاصطناعي"},
@@ -148,6 +176,33 @@ LABELS = {
         "ai_image": ", the map image", "ai_removed": " {n} sentence(s) with figures not found in the data were removed.",
         "ai_unavailable": "The AI-written text is not available ({reason}), so the report shows the answer and the "
                           "data only.",
+        # site finder (geo/site_selection.py)
+        "site_title": "Best places to open: {type} ({n} of {m} matching points, {d} m radius)",
+        "col_rank": "#", "col_place": "Place (nearest street)", "col_score": "Score /100", "col_evidence": "Evidence",
+        "col_rule": "Best rule (weighted confidence, × chance)", "col_competitor": "Nearest competitor", "col_road": "Main road",
+        "col_zone": "Master-plan zone", "col_buildings": "Buildings (%)", "no_street": "no named street",
+        "site_weights": "Weights used", "site_user": "(changed by the user after the answer)",
+        "site_preset": "(the preset for this business)",
+        "site_dropped": "“{c}” not used: {why}; its weight was shared among the other criteria.",
+        "site_retried": "No rule with a {a} m radius, so {b} m was used.",
+        "site_method": "Each point (every {s} m) is a basket of the businesses mapped within {r} m, nearer ones weigh "
+                       "more (inverse distance). Every rule beat the same rule in 20 random shuffles of the "
+                       "categories; “× chance” = how many times its lift is above the shuffles.",
+        "site_criteria": {"rules": "association rules", "competition": "away from competitors",
+                          "roads": "near a main road", "zoning": "master-plan zoning", "buildings": "building density"},
+        "site_drop": {"not_loaded": "no mapped data are loaded for this area", "gaza": "GeoMOLG covers the West Bank only",
+                      "geomolg_unavailable": "GeoMOLG is not available right now",
+                      "too_few_points": "there are data for too few of the places",
+                      "too_many_features": "the GeoMOLG download was cut short (too many shapes)"},
+        "site_source": "Rules learned from the mapped businesses of {n} big West Bank cities: {cities}.",
+        "site_population": "Population: {n} ({year}, PCBS projection{prewar}); context only, not part of the score.",
+        "site_prewar": ", pre-war",
+        "site_labels": {"high": "high", "medium": "medium", "low": "low"},
+        "legend_site": "Ranked place ({l})", "legend_competitor": "Mapped competitor",
+        "site_limits": "The ranking uses mapped OpenStreetMap businesses found near each other (association rules), "
+                       "distance to competitors and main roads, master-plan zoning and building density (within "
+                       "100 m): these are places to check on the ground, not evidence of demand, rent, available "
+                       "premises or profit. “?” = no data for the place (counted as average).",
         "ai_reasons": {"no_key": "no Groq key is set", "bad_key": "the Groq key is not valid",
                        "rate_limit": "the Groq usage limit was reached; try again in a minute",
                        "error": "the AI model could not be reached"},
@@ -158,6 +213,7 @@ TYPE_NAMES = {"ar": locality_report.LABELS["ar"]["types"], "en": locality_report
 DATA_TYPES = {lang: locality_report.LABELS[lang]["data_types"] for lang in ("ar", "en")}
 MAX_ROWS = 25
 # classes of an official GeoMOLG layer (same colours and order as the app's map)
+SITE_COLORS = {"high": "#15803d", "medium": "#b45309", "low": "#6b7280"}   # same as the app (index.css)
 CLASS_COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#1f78b4",
                 "#b15928", "#6a3d9a", "#999999"]
 
@@ -335,6 +391,21 @@ def map_image(snap: dict, lang: str) -> str:
             for i, c in enumerate(layer.get("classes", [])[:6]):     # legend: the biggest classes
                 ax.fill([], [], color=CLASS_COLORS[i % len(CLASS_COLORS)], alpha=0.6,
                         label=_pick(lang, c["category"], c["category_en"]))
+        elif kind == "site":
+            # site finder: ranked points coloured by evidence label, numbered; competitors as small dark dots
+            for f in (layer.get("geojson") or {}).get("features", []):
+                p = f["properties"]
+                ax.scatter([p["lon"]], [p["lat"]], s=140, color=SITE_COLORS.get(p["label"], "#6b7280"), alpha=0.8,
+                           edgecolors="white", linewidths=0.8, zorder=7)
+                ax.annotate(str(p["rank"]), (p["lon"], p["lat"]), fontsize=7, fontweight="bold", ha="center",
+                            va="center", zorder=8)
+            for label_key, color in SITE_COLORS.items():
+                ax.scatter([], [], s=60, color=color, alpha=0.8,
+                           label=L["legend_site"].format(l=L["site_labels"][label_key]))
+            competitors = layer.get("competitors") or []
+            if competitors:
+                ax.scatter([c["lon"] for c in competitors], [c["lat"] for c in competitors], s=8, color="#3b3b3b",
+                           zorder=5, label=L["legend_competitor"])
         elif kind == "route":
             for g in _geometries(layer.get("geojson")):
                 for line in _lines(g):
@@ -438,11 +509,69 @@ def results_table(snap: dict, lang: str) -> str:
         headers = [L["col_class"]] + ([L["col_dunams"], L["col_percent"], L["col_count"]] if polygons
                                       else [L["col_count"]])
         return f"<h3>{e(title)}</h3>" + _table(headers, rows, L)
+    if kind == "site":
+        return site_table(table, lang)
     if kind == "geomolg_point":
         rows = [[_pick(lang, r["name_ar"], r["name_en"]), r["field"], r["value"]] for r in table["rows"]]
         return f"<h3>{e(L['geomolg_point_title'])}</h3>" + _table(
             [L["col_layer"], L["col_field"], L["col_value"]], rows, L)
     return ""
+
+
+def site_table(table: dict, lang: str) -> str:
+    """The site finder's ranked areas, with the weights used and the criteria left out."""
+    L = LABELS[lang]
+    business = _business_name(lang)
+
+    def cell(r: dict, criterion: str, text) -> str:
+        if criterion in (table.get("dropped") or {}):
+            return "—"
+        return "?" if criterion in r.get("neutral", []) else text
+
+    def zone(r: dict) -> str:
+        if not r.get("main_zone"):
+            return "—"
+        name = ZONE_CLASS_NAMES.get(r.get("zone_class"), {}).get(lang, "")
+        return r["main_zone"] if lang == "ar" else f"{name} ({r['main_zone']})"
+
+    rows = [[r["rank"], (_pick(lang, r.get("street") or "", r.get("street_en") or "") or L["no_street"])
+             + (f" ({r['lat']}, {r['lon']})" if r.get("lat") is not None else ""),
+             r["score"], L["site_labels"].get(r["label"], r["label"]),
+             f"{' + '.join(business(a) for a in r['antecedent'])} ⇒ {business(table['target'])} "
+             f"({round(100 * r['confidence'])}%" + (f", ×{r['times_chance']}" if r.get("times_chance") else "") + ")",
+             L["metres"].format(d=r["competitor_m"]) if r.get("competitor_m") is not None else "—",
+             cell(r, "roads", L["metres"].format(d=r["road_m"]) if r.get("road_m") is not None else "—"),
+             cell(r, "zoning", zone(r)), cell(r, "buildings", r.get("building_percent"))]
+            for r in table["rows"]]
+    title = L["site_title"].format(type=business(table["target"]), n=len(rows), m=table.get("eligible_count", ""),
+                                   d=table.get("radius_m", ""))
+    weights = table.get("effective_weights") or {}
+    used = " · ".join(f"{L['site_criteria'][c]} {round(100 * w)}%" for c, w in weights.items() if w)
+    notes = [f"{L['site_weights']} {L['site_user'] if table.get('weights_source') == 'user' else L['site_preset']}: "
+             f"{used}", L["site_method"].format(s=table.get("sample_spacing_m") or 100, r=table.get("radius_m", ""))]
+    source = table.get("rule_source") or {}
+    if source.get("kind") == "cities":
+        names = (", " if lang == "en" else "، ").join(_pick(lang, c["name"], c["name_en"]) for c in source["cities"])
+        notes.append(L["site_source"].format(n=len(source["cities"]), cities=names))
+    population = table.get("population")
+    if population and population.get("value") is not None:
+        notes.append(L["site_population"].format(n=f"{population['value']:,}", year=population.get("year", ""),
+                                                 prewar=L["site_prewar"] if table.get("gaza") else ""))
+    if table.get("retried_radius"):
+        notes.append(L["site_retried"].format(a=table["retried_radius"], b=table.get("radius_m")))
+    for c, why in (table.get("dropped") or {}).items():
+        notes.append(L["site_dropped"].format(c=L["site_criteria"].get(c, c), why=L["site_drop"].get(why, why)))
+    return (f"<h3>{e(title)}</h3>" + "".join(f"<p class='small'>{e(n)}</p>" for n in notes)
+            + _table([L["col_rank"], L["col_place"], L["col_score"], L["col_evidence"], L["col_rule"],
+                      L["col_competitor"], L["col_road"], L["col_zone"], L["col_buildings"]], rows, L))
+
+
+def _business_name(lang: str):
+    """Business category key -> its name in the report language (geo/business_categories.py)."""
+    def name(key: str) -> str:
+        en, ar, _ = CATEGORIES.get(key, (key, key, None))
+        return en if lang == "en" else ar
+    return name
 
 
 def pcbs_table(snap: dict, lang: str) -> str:
@@ -570,6 +699,8 @@ def render_html(snap: dict, lang: str = "ar", ai: dict | None = None) -> str:
         sources.insert(0, L["osm"])
     if any(s["server"] == "arcgis" for s in snap.get("tool_log", [])):
         sources.insert(0, L["geomolg"])
+    if snap["view"].get("site"):
+        sources.insert(0, L["site_limits"])
     if written:
         sources = written["data_notes"] + sources       # the notes that matter for THIS result first
     pcbs_sources = sorted({(s["source"], s["url"]) for s in snap["view"].get("stats") or [] if s.get("source")})

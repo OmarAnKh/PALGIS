@@ -173,6 +173,19 @@ CREATE INDEX IF NOT EXISTS business_points_geom_idx ON business_points USING gis
 CREATE INDEX IF NOT EXISTS business_points_metric_idx ON business_points USING gist (ST_Transform(geom, 32636));
 CREATE INDEX IF NOT EXISTS business_points_category_idx ON business_points (snapshot_id, category);
 
+-- IDW baskets of the businesses of the big West Bank cities, per snapshot (geo/city_rules.py): own categories
+-- and the distance to the nearest point of every other category up to 1,000 m. Association rules are mined from
+-- these and applied to any study area. (city_baskets = the old grid cells, replaced on 2026-12-24.)
+DROP TABLE IF EXISTS city_baskets;
+CREATE TABLE IF NOT EXISTS city_idw_baskets (
+    snapshot_id bigint PRIMARY KEY REFERENCES business_snapshots ON DELETE CASCADE,
+    built_at    timestamptz NOT NULL DEFAULT now(),
+    cities      jsonb NOT NULL,                -- [{pcbs_code, name, name_en, population}]
+    baskets     jsonb NOT NULL,                -- [{id, own: [category], near: {category: metres}}]
+    chance      jsonb NOT NULL DEFAULT '{}'    -- {radius: {"a+b=>c": [mean, max] lift in the shuffles}}
+);
+ALTER TABLE city_idw_baskets ADD COLUMN IF NOT EXISTS chance jsonb NOT NULL DEFAULT '{}';
+
 -- Saved answers (agent/answer_cache.py): one row per question MEANING, shared by all users, 7 days.
 -- Saved heavy steps (agent/step_cache.py): coverage gap, built-up, buildings near road, fastest route.
 -- Both are cleared by --clear-cache and are not part of the seed.

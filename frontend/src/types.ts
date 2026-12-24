@@ -73,6 +73,63 @@ export type Layer =
   | { kind: 'route'; geojson: GeoJsonObject | null; start: RoutePlace; end: RoutePlace }
   | { kind: 'geomolg'; layer: string; name_ar: string; name_en: string; geometry: OfficialGeometry;
       geojson: GeoJsonObject | null; classes: OfficialClass[] }
+  | { kind: 'site'; target: string; circle_m: number; geojson: GeoJsonObject | null; competitors: SiteCompetitor[] }
+
+// ---- Site finder (geo/site_selection.py): ranked areas for opening a business
+export type SiteCriterion = 'rules' | 'competition' | 'roads' | 'zoning' | 'buildings'
+export const SITE_CRITERIA: SiteCriterion[] = ['rules', 'competition', 'roads', 'zoning', 'buildings']
+export type SiteLabel = 'high' | 'medium' | 'low'
+/** Why a criterion is not used: no data loaded, Gaza (no GeoMOLG), GeoMOLG down, or data for too few points */
+export type SiteDropReason = 'not_loaded' | 'gaza' | 'geomolg_unavailable' | 'too_many_features' | 'too_few_points'
+
+export interface SiteCompetitor { name: string; name_en: string; lat: number; lon: number }
+
+/** One ranked place = a sample point (a row of the table). Distances in metres; values 0..1 (null = not used). */
+export interface SiteRow {
+  rank: number
+  point_id: string
+  score: number          // 0-100
+  label: SiteLabel
+  lat: number | null
+  lon: number | null
+  street: string | null
+  street_en: string | null
+  antecedent: string[]   // business categories of the best matching rule
+  confidence: number      // weighted confidence of the best rule
+  times_chance: number | null   // its lift / the same rule's lift in shuffled data
+  antecedent_m: number    // the rule's farthest category is about this far (from its IDW weight)
+  rule_businesses: number // city businesses with the whole rule within the radius
+  rule_count: number
+  competitor_m: number | null
+  road_m: number | null
+  main_zone: string | null
+  zone_class: string | null
+  building_percent: number | null
+  values: Record<SiteCriterion, number | null>
+  neutral: SiteCriterion[]   // no data for this place: valued 0.5
+}
+
+export interface SiteResult {
+  id: number
+  target: string
+  area: AreaNames
+  radius_m: number
+  retried_radius: number | null
+  sample_spacing_m: number | null
+  downloaded: string
+  dropped: Partial<Record<SiteCriterion, SiteDropReason>>
+  eligible_count: number
+  competitor_count: number
+  rule_total: number
+  preset: Record<SiteCriterion, number>
+  weights: Record<SiteCriterion, number>
+  weights_source: 'preset' | 'user'
+  effective_weights: Record<SiteCriterion, number>
+  population?: { value: number; year: number; data_type: string; source_title: string }
+  gaza: boolean          // the area is in the Gaza Strip: population is a pre-war projection
+  rule_source?: import('./features/associations/types').RuleSource   // where the rules were learned
+  ranking: SiteRow[]
+}
 
 /** An official GeoMOLG layer (Ministry of Local Government): its shapes and its classes. */
 export type OfficialGeometry = 'polygon' | 'line' | 'point'
@@ -158,6 +215,7 @@ export type Table =
   | { kind: 'geomolg'; layer: string; geometry: OfficialGeometry; layer_name: AreaNames; area: AreaNames;
       rows: OfficialClassRow[] }
   | { kind: 'geomolg_point'; lat: number; lon: number; rows: OfficialPointRow[] }
+  | { kind: 'site'; target: string; rows: SiteRow[] }
 
 export type Chart =
   | { kind: 'population'; area: AreaNames; rows: { year: number; population: number }[] }
@@ -217,6 +275,7 @@ export interface Message {
 
 export interface View {
   association?: import('./features/associations/types').AssociationResult
+  site?: SiteResult
   layers?: Layer[]
   table?: Table
   chart?: Chart

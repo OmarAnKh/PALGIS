@@ -66,7 +66,7 @@ def test_rate_limit_switches_to_fallback_once(hub, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test")
     agent, calls = A.PalGISAgent(hub), []
 
-    async def fake_run(model, S, q):
+    async def fake_run(model, S, q, lean=False):
         calls.append(model)
         if model == agent.model:
             raise groq.RateLimitError("429", body=None, response=httpx.Response(
@@ -76,6 +76,43 @@ def test_rate_limit_switches_to_fallback_once(hub, monkeypatch):
     agent._run = fake_run
     res = agent.ask(Session(), "سؤال")
     assert res["answer"] == "ok" and calls == [agent.model, agent.fallback_model] and res["notice"]
+
+
+
+def too_large():
+    return groq.APIStatusError("413 Request too large", body=None, response=httpx.Response(
+        413, request=httpx.Request("POST", "https://api.groq.com")))
+
+
+def test_request_too_large_retries_without_history(hub, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    agent, calls = A.PalGISAgent(hub), []
+
+    async def fake_run(model, S, q, lean=False):
+        calls.append(lean)
+        if not lean:
+            raise too_large()
+        return "ok", []
+
+    agent._run = fake_run
+    S = Session()
+    S.history.append(("سؤال سابق", "جواب طويل " * 200))
+    assert agent._messages(S, "سؤال", lean=True)[0].content.startswith("[")      # no history sent
+    assert len(agent._messages(S, "سؤال")[1].content) == A.HISTORY_ANSWER_CHARS   # old answers are cut
+    assert agent.ask(S, "سؤال")["answer"] == "ok" and calls == [False, True]
+
+
+def test_request_still_too_large_gives_clear_message(hub, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    agent = A.PalGISAgent(hub)
+
+    async def fake_run(model, S, q, lean=False):
+        raise too_large()
+
+    agent._run = fake_run
+    S = Session()
+    S.language = "en"
+    assert agent.ask(S, "question")["answer"] == A.MESSAGES["en"]["too_large"]
 
 
 def test_osm_down_gives_clear_message(postgis, hub):

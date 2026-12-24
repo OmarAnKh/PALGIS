@@ -1,7 +1,7 @@
 // The map (Leaflet): study area, served areas (green), coverage gaps (red), buildings and roads, facility markers,
 // the fastest route (blue), click to choose a point, drawing tools for an area, a route button and a legend.
 import { useEffect, useRef, useState } from 'react'
-import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
+import { Circle, CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import { circleMarker, type Polygon } from 'leaflet'
 import type { Feature } from 'geojson'
 import '@geoman-io/leaflet-geoman-free'
@@ -19,6 +19,11 @@ const CLASS_COLORS = ['#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e', '#e
 export const classColor = (i: number) => CLASS_COLORS[i % CLASS_COLORS.length]
 
 type OfficialLayer = Extract<Layer, { kind: 'geomolg' }>
+type SiteLayer = Extract<Layer, { kind: 'site' }>
+// Site finder: ranked places coloured by evidence label (colours in index.css)
+const SITE_COLORS: Record<string, string> = {
+  high: 'var(--site-high)', medium: 'var(--site-medium)', low: 'var(--site-low)',
+}
 
 /** Tooltip text of one shape of an official layer: its class (and its name, for sites). */
 function officialLabel(lang: Lang, f: Feature): string {
@@ -73,6 +78,7 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
   const buffer = layers.find((l) => l.kind === 'buffer')
   const growth = layers.find((l) => l.kind === 'population_change')
   const official = layers.find((l): l is OfficialLayer => l.kind === 'geomolg')
+  const site = layers.find((l): l is SiteLayer => l.kind === 'site')
   const point = studyArea?.kind === 'point' ? studyArea.point
     : (layers.find((l) => l.kind === 'point') as { lat: number; lon: number } | undefined)
   const pointLatLon: [number, number] | null = !point ? null
@@ -155,6 +161,23 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
                 </Popup>
               </CircleMarker>
             )))}
+          {site?.geojson && 'features' in site.geojson && (site.geojson as { features: Feature[] }).features.map((f) => {
+            // site finder: the ranked places (points), numbered (1 = best), with the circle measured around them
+            const p = f.properties ?? {}
+            const color = SITE_COLORS[p.label] ?? SITE_COLORS.low
+            return (
+              <Circle key={`site-${version}-${p.rank}`} center={[p.lat, p.lon]} radius={site.circle_m ?? 100}
+                      bubblingMouseEvents={false} pathOptions={{ color, weight: 2, fillOpacity: 0.35 }}>
+                <Tooltip permanent direction="center" className="site-rank">{p.rank}</Tooltip>
+              </Circle>)
+          })}
+          {site?.competitors.map((c, i) => (
+            <CircleMarker key={`${version}-competitor-${i}`} center={[c.lat, c.lon]} radius={4}
+                          bubblingMouseEvents={false}
+                          pathOptions={{ color: '#fff', weight: 1, fillColor: '#3b3b3b', fillOpacity: 0.9 }}>
+              <Tooltip>{pick(lang, c.name, c.name_en) || t('unnamed')} · {t('legendCompetitor')}</Tooltip>
+            </CircleMarker>
+          ))}
           {growth?.kind === 'population_change' && growth.features.map((f) => (
             // circle size grows with the % change (PCBS figures, not measured on the map)
             <CircleMarker key={`${version}-growth-${f.pcbs_code}`} center={[f.lat, f.lon]}
@@ -184,7 +207,7 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
         <RoutePanel on={routeMode} points={routePoints} asking={asking}
                     onToggle={() => setRouteMode((on) => !on)}
                     onAsk={onAskRoute} onClear={() => onRoutePoints({})} />
-        <Legend official={official} />
+        <Legend official={official} site={site} />
         {busy && <div className="map-busy">{t('updatingArea')}</div>}
       </div>
     </div>
@@ -281,7 +304,7 @@ function DrawingTools({ onPolygon, lang }: { onPolygon: (geometry: object) => vo
 
 /** The map key: closed by default (it covers part of the map); a button opens and closes it.
  *  When an official GeoMOLG layer is shown, its classes (up to 8) are listed with their colours. */
-function Legend({ official }: { official?: OfficialLayer }) {
+function Legend({ official, site }: { official?: OfficialLayer; site?: SiteLayer }) {
   const { t, lang } = useI18n()
   const [open, setOpen] = useState(false)
   if (!open) {
@@ -312,6 +335,17 @@ function Legend({ official }: { official?: OfficialLayer }) {
         ))}
       </div>
       <div className="small muted">{t('legendNote')}</div>
+      {site && (
+        <div>
+          <b>{t('legendSite')}</b>
+          {(['high', 'medium', 'low'] as const).map((label) => (
+            <div key={label}>
+              <span className="swatch" style={{ background: SITE_COLORS[label] }} /> {t(`siteLabel_${label}`)}
+            </div>
+          ))}
+          <div><span className="dot" style={{ background: '#3b3b3b' }} /> {t('legendCompetitor')}</div>
+        </div>
+      )}
       {official && (
         <div>
           <b>{pick(lang, official.name_ar, official.name_en)}</b>
