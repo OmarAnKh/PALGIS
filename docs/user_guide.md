@@ -82,8 +82,8 @@ appear in the same places — and, if you choose a target, areas that match thos
 
 1. On the Assistant map, choose a locality or draw an area (the page uses your current study area).
 2. Open **Associations**. Choose at least two categories (schools, health, pharmacies, parks, hairdressers / salons,
-   cafés, restaurants, supermarkets, convenience shops, bakeries, banks, clothing shops) and a cell width (250, 500
-   or 1,000 m). To explore locations for a new business, also choose a **target** category.
+   cafés, restaurants, supermarkets, convenience shops, bakeries, banks, clothing shops) and a neighbour radius (250, 500
+   or 1,000 m: nearer businesses weigh more). To explore locations for a new business, also choose a **target** category.
 3. Click **Analyze associations**. Select a rule to see where it holds on the map; **Export CSV** saves the rules.
 
 Read the results as **evidence, not advice**: they show where mapped businesses occur together, not customer demand,

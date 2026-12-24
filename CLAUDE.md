@@ -29,13 +29,15 @@ Source of truth for scope: `docs/` + the build prompt and `ERD-01 PalGIS Assista
    `spatial_associations` tool. A separate engine (no LLM, no Groq); evidence of mapped OSM co-occurrence only
    (never demand or profit), never answer-cached, snapshot kept separate from the request caches.
    Site finder was added on 2026-12-19 (`geo/site_selection.py`, `site_finder` tool, `POST /api/site/rerank`,
-   `features/site-finder/SitePanel.tsx`): top 10 cells for a new business = cells matching a rule for it and not
-   having it, scored by rules + competitors + main roads + master-plan zoning + buildings with preset weights and
+   `features/site-finder/SitePanel.tsx`): top 10 points for a new business = sample points matching a rule for it with
+   none within 100 m, scored by rules + competitors + main roads + master-plan zoning + buildings with preset weights and
    sliders. Population is never scored or sent to the model for this tool. Plan: `docs/site_selection_plan.md`.
    Since 2026-12-22 the rules are always LEARNED from the big West Bank cities (PCBS 2026 population ≥ 40,000 with a
-   real outline; `geo/city_rules.py`, stored grid cells in `city_baskets`, built by `scripts/build_city_rules.py`)
-   and only APPLIED to the study area, so small places are not too small; default support 2%. `rule_source="local"`
-   is kept only for the holdout audit.)
+   real outline; `geo/city_rules.py`, stored baskets in `city_idw_baskets`, built by `scripts/build_city_rules.py`)
+   and only APPLIED to the study area, so small places are not too small. `rule_source="local"` is kept only for the
+   holdout audit. Since 2026-12-24 the grid is gone: each mapped business is a basket weighted by inverse distance
+   (`min(1, 50 m / d)`, 0 beyond the 250 / 500 / 1,000 m radius), weighted Apriori, and a rule is kept only if it
+   beats the same rule in 20 shuffles of the city categories; defaults support 1%, confidence 30%, count 5.)
 8. **No secrets in code.** `GROQ_API_KEY`, `GEOMOLG_USERNAME` / `GEOMOLG_PASSWORD` and `GEOMOLG_TOKEN` live only in `.env` (git-ignored).
 9. Don't hard-code tool names of external MCP servers without checking them (`scripts/check_servers.py`).
 10. The app must keep running if OSM, ArcGIS or Groq fails — return a clear message (in the user's language), never crash.
@@ -71,7 +73,7 @@ db service      db/Dockerfile = postgis/postgis:17-3.6 + pgRouting (docker-compo
                 osm_fetch, facilities (+ view facilities_latest), feature_fetch, buildings, roads, road_edges, road_nodes,
                 master_plan (GeoMOLG master-plan offline fallback, loaded by scripts/load_master_plan.py),
                 business_snapshots + business_points (association-analysis OSM snapshot, loaded by scripts/load_businesses.py),
-                city_baskets (grid cells of the big cities the rules are learned from, scripts/build_city_rules.py)
+                city_idw_baskets (IDW baskets + shuffle lifts of the big cities, scripts/build_city_rules.py)
                 (don't switch to the pgrouting/pgrouting image: it has PostGIS 3.5 and cannot open the 3.6 data volume)
 ```
 - Per-user state: `agent/session.py` (`Session`: study area, last distances, route points A/B set with the map's route
@@ -125,7 +127,8 @@ docker compose run --rm app python -m scripts.calibrate_docs # pick DOCS_MIN_SIM
 docker compose run --rm app python -m pcbs_server.prepare_data
 docker compose run --rm app python -m scripts.load_master_plan  # load cache/master_plan.gpkg -> master_plan (GeoMOLG offline fallback)
 docker compose run --rm app python -m scripts.load_businesses    # import OSM category snapshot -> business_snapshots/business_points (Associations page)
-docker compose run --rm app python -m scripts.build_city_rules   # rebuild the big-city grid cells the rules are learned from (load_businesses runs it)
+docker compose run --rm app python -m scripts.build_city_rules   # rebuild the big-city IDW baskets + chance test (load_businesses runs it)
+docker compose run --rm app python -m scripts.calibrate_associations  # real vs shuffled rule counts -> docs/association_calibration.csv
 docker compose run --rm app python -m scripts.evaluate_associations --locality-key 301810 --target hairdressers  # west/east holdout audit
 ```
 Local (no Docker) needs **Python 3.13** (osm-mcp-server requires it) and the database: `docker compose up -d db`

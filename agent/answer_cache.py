@@ -35,7 +35,8 @@ from agent.prompts import SYSTEM_PROMPT
 from common.text import normalize
 from geo import db
 
-CACHE_VERSION = "8"   # 8: smaller site_finder reply, re-tuned evidence labels.
+CACHE_VERSION = "9"   # 9: IDW point baskets + chance test instead of grid cells.
+#                       8: smaller site_finder reply, re-tuned evidence labels.
 #                       7: association rules learned from the big West Bank cities.
 #                       6: site_finder (business location ranking); never answer-cached.
 #                       5: spatial association tools; imported business snapshots are never answer-cached.

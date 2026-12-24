@@ -15,14 +15,18 @@ SQUARE = {"type": "Polygon", "coordinates": [[[35.20, 31.90], [35.21, 31.90], [3
 
 def analysis(rules=True, size=500):
     rule = {"antecedent": ["schools"], "consequent": "cafes", "support": .1, "confidence": .8, "lift": 2,
-            "count": 12, "antecedent_count": 15, "consequent_count": 20, "leverage": .05}
-    return {"status": "ok", "cell_size_m": size, "rules": [rule] if rules else [],
+            "count": 12, "antecedent_count": 15, "consequent_count": 20, "leverage": .05, "times_chance": 1.3,
+            "area_count": 1}
+    match = [{"rule_index": 0, "antecedent_weight": 0.5, "strength": 0.4}]
+    return {"status": "ok", "radius_m": size, "rules": [rule] if rules else [],
             "snapshot": {"id": 1, "downloaded_at": "2026-12-17 10:00:00+00"},
-            "category_counts": {"cafes": 3},
-            "cells": [{"id": "0:0", "geometry": SQUARE, "items": ["schools"]},
-                      {"id": "5:5", "geometry": SQUARE, "items": ["schools"]}],
-            "candidates": [{"cell_id": "0:0", "rule_indices": [0]}, {"cell_id": "5:5", "rule_indices": [0]}]
-            if rules else []}
+            "category_counts": {"cafes": 3}, "sample_spacing_m": 100,
+            "points": [{"id": "node/1", "lat": 31.9, "lon": 35.2, "own": ["schools"], "near": {},
+                        "weights": {"schools": 1}, "x": 0, "y": 0}],
+            "candidates": [{"id": "0:0", "lat": 31.9, "lon": 35.2, "x": 0, "y": 0, "nearest_target_m": 900,
+                            "matches": match},
+                           {"id": "5:5", "lat": 31.95, "lon": 35.25, "x": 5000, "y": 5000, "nearest_target_m": 100,
+                            "matches": match}] if rules else []}
 
 
 @pytest.fixture
@@ -48,7 +52,7 @@ def run(S, **args):
     return json.loads(asyncio.run(tool.ainvoke({"business": "cafes", **args})))
 
 
-def test_ranks_eligible_cells_and_fills_the_view(session, monkeypatch):
+def test_ranks_eligible_points_and_fills_the_view(session, monkeypatch):
     monkeypatch.setattr(association, "analyze", lambda *a, **k: analysis())
     result = run(session)
     assert result["status"] == "ok" and [r["rank"] for r in result["top"]] == [1, 2]
@@ -59,10 +63,14 @@ def test_ranks_eligible_cells_and_fills_the_view(session, monkeypatch):
     view = session.view
     assert view["site"]["weights_source"] == "preset" and view["table"]["kind"] == "site"
     assert any(layer["kind"] == "site" for layer in view["layers"]) and view["association"]["status"] == "ok"
+    assert "near" not in view["association"]["points"][0]                 # compact data for the browser
+    assert list(session.site_points.values())[0][0]["id"] in ("0:0", "5:5")   # all points stay on the server
+    assert "cells" not in view["site"] and "points" not in view["site"]
+    assert result["top"][0]["times_chance"] == 1.3 and result["top"][0]["rule_within_m"] == 100
     assert session.log.entries[-1]["tool"] == "site_finder"
 
 
-def test_retries_with_bigger_cells_when_no_rule(session, monkeypatch):
+def test_retries_with_a_bigger_radius_when_no_rule(session, monkeypatch):
     sizes = []
 
     def fake(geometry, categories, size, target=None):
@@ -70,7 +78,7 @@ def test_retries_with_bigger_cells_when_no_rule(session, monkeypatch):
         return analysis(rules=size == 1000, size=size)
     monkeypatch.setattr(association, "analyze", fake)
     result = run(session)
-    assert sizes == [500, 1000] and result["retried_from_cell_size_m"] == 500 and result["cell_size_m"] == 1000
+    assert sizes == [500, 1000] and result["retried_from_radius_m"] == 500 and result["radius_m"] == 1000
 
 
 def test_no_rules_means_no_ranking(session, monkeypatch):
@@ -108,7 +116,7 @@ def test_rerank_endpoint_and_report(session, monkeypatch):
         assert client.post("/api/site/rerank", json={"weights": {"bad": 1}}, headers=headers).status_code == 422
         empty = client.post("/api/site/rerank", json={"weights": weights}, headers={"X-Session-Id": "site-none-x"})
         assert empty.status_code == 404
-    for lang, words in (("ar", "أفضل المناطق لفتح"), ("en", "Best areas to open")):
+    for lang, words in (("ar", "أفضل الأماكن لفتح"), ("en", "Best places to open")):
         page = answer_report.render_html(user.answer_reports[-1], lang)
         assert words in page and ("الإرسال" in page or "Al-Irsal" in page)
 

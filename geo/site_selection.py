@@ -1,14 +1,15 @@
-"""Site finder: rank grid cells for opening a NEW business, from the spatial association rules + other criteria.
+"""Site finder: rank places for opening a NEW business, from the spatial association rules + other criteria.
 
-Plan and decisions: docs/site_selection_plan.md. In short:
-  1. geo/association.analyze() mines the rules (Apriori over grid cells) for the target business.
-  2. A cell is ELIGIBLE when at least one rule for the target matches it (all antecedents in the cell,
-     lift > 1) and the target is NOT mapped in it.
-  3. measure() measures each eligible cell in PostGIS (EPSG:32636): distance to the nearest competitor,
-     to the nearest main road, building footprint share, master-plan zone share.
+Plan and decisions: docs/site_selection_plan.md. In short (IDW points since 2026-12-24, no grid):
+  1. geo/association.analyze() gives the rules for the target (learned from the big cities, IDW baskets) and the
+     CANDIDATE sample points (every 100 m): a rule for the target matches (all antecedent categories within the
+     radius) and no target is mapped within 100 m.
+  2. Each point's best rule = the highest strength = confidence x the antecedent's IDW weight at the point.
+  3. measure() measures each point in PostGIS (EPSG:32636): distance to the nearest competitor and main road,
+     building footprint and master-plan zones in a 100 m circle around it.
   4. criteria() turns the measurements into 0..1 values (pure Python, below).
-  5. rank() = weighted sum (weights shared among the AVAILABLE criteria), cells may not touch,
-     top 10, an evidence label per cell. rank() needs no database, so the app can re-rank at once.
+  5. rank() = weighted sum (weights shared among the AVAILABLE criteria), chosen points at least 500 m apart,
+     top 10, an evidence label per point. rank() needs no database, so the app can re-rank at once.
 
 Mapped OSM co-occurrence only: not demand, rent, premises or profit. The LLM never computes any of this.
 """
@@ -23,10 +24,12 @@ MIN_SHARE_WITH_DATA = 0.5    # a criterion with data for fewer eligible cells th
 COMPETITOR_FULL_M = 1000     # a competitor this far (or farther) from the cell centre costs nothing
 ROAD_FULL_M = 1000           # a main road farther than this from the cell centre scores 0
 MAIN_ROADS = ("trunk", "primary", "secondary", "tertiary")
-STREET_SEARCH_M = 300        # name the nearest named street within this distance of the cell centre
+STREET_SEARCH_M = 300        # name the nearest named street within this distance of the point
+CIRCLE_M = 100               # buildings and zoning are measured in a circle of this radius around each point
+MIN_SPACING_M = 500          # two places in the top 10 are at least this far apart
 GRID_M = 0.01               # intersections snapped to 1 cm (robust against slightly invalid shapes)
 STATEMENT_TIMEOUT = "45s"    # like geo/association.analyze: a slow query raises QueryCanceled, never hangs
-MIN_ZONED_SHARE = 0.5        # less of the cell inside an approved master plan: zoning is unknown for the cell
+MIN_ZONED_SHARE = 0.5        # less of the circle inside an approved master plan: zoning is unknown there
 
 # Weight presets in % (rules, competition, roads, zoning, buildings): starting points, the user changes them
 PRESETS = {
@@ -82,27 +85,36 @@ def preset_for(target: str) -> dict:
 
 
 # ------------------------------------------------------------------ 1. eligible cells (pure)
-def eligible_cells(analysis: dict) -> list[dict]:
-    """Cells where the target is missing and at least one target rule matches, each with its BEST rule
-    (highest confidence, then most cells). `analysis` = geo/association.analyze() with a target."""
-    rules, cells = analysis.get("rules") or [], {c["id"]: c for c in analysis.get("cells") or []}
+def eligible_points(analysis: dict) -> list[dict]:
+    """The candidate points, each with its BEST rule (highest strength = confidence x antecedent weight, then
+    most city businesses). `analysis` = geo/association.analyze() with a target."""
+    rules = analysis.get("rules") or []
     out = []
-    for candidate in analysis.get("candidates") or []:
-        cell = cells.get(candidate["cell_id"])
-        if not cell or not candidate["rule_indices"]:
+    for c in analysis.get("candidates") or []:
+        if not c["matches"]:
             continue
-        best = max(candidate["rule_indices"], key=lambda i: (rules[i]["confidence"], rules[i]["count"]))
-        out.append({"id": cell["id"], "geometry": cell["geometry"], "items": cell["items"],
-                    "rule_index": best, "rule_count": len(candidate["rule_indices"]), "rule": rules[best]})
+        best = max(c["matches"], key=lambda m: (m["strength"], rules[m["rule_index"]]["count"]))
+        out.append({"id": c["id"], "lat": c["lat"], "lon": c["lon"], "x": c["x"], "y": c["y"],
+                    "rule_index": best["rule_index"], "rule": rules[best["rule_index"]],
+                    "antecedent_weight": best["antecedent_weight"], "strength": best["strength"],
+                    "rule_count": len(c["matches"])})
     return out
 
 
 # ------------------------------------------------------------------ 2. measurements (PostGIS)
-CELLS_SQL = """
-    cells AS (
-        SELECT c.id, ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(c.gj), 4326), 32636) AS geom
-        FROM unnest(%(ids)s::text[], %(gjs)s::text[]) AS c(id, gj)
+# the points (metric) and their 100 m circles
+POINTS_SQL = """
+    pts AS (
+        SELECT p.id, ST_Transform(ST_SetSRID(ST_Point(p.lon, p.lat), 4326), 32636) AS centre
+        FROM unnest(%(ids)s::text[], %(lons)s::float8[], %(lats)s::float8[]) AS p(id, lon, lat)
+    ), cells AS (
+        SELECT id, centre, ST_Buffer(centre, %(circle)s, 8) AS geom FROM pts
     )"""
+
+
+def _point_params(points: list[dict]) -> dict:
+    return {"ids": [p["id"] for p in points], "lons": [p["lon"] for p in points],
+            "lats": [p["lat"] for p in points], "circle": CIRCLE_M}
 
 
 def _limited_query(sql: str, params: dict) -> list[dict]:
@@ -115,13 +127,13 @@ def _limited_query(sql: str, params: dict) -> list[dict]:
 
 def measure(cells: list[dict], target: str, snapshot_id: int, roads_key: str | None,
             buildings_key: str | None) -> dict:
-    """Per cell id: centre (lat, lon), area, distance to the nearest mapped competitor (anywhere in the
-    snapshot), to the nearest main road, the nearest named street, and the building footprint (m²)."""
+    """Per point id: lat, lon, circle area, distance to the nearest mapped competitor (anywhere in the
+    snapshot), to the nearest main road, the nearest named street, and the building footprint (m²) in the circle."""
     if not cells:
         return {}
     rows = _limited_query(f"""
-        WITH {CELLS_SQL}, centres AS (
-            SELECT id, geom, ST_PointOnSurface(geom) AS centre, ST_Area(geom) AS area_m2 FROM cells
+        WITH {POINTS_SQL}, centres AS (
+            SELECT id, geom, centre, ST_Area(geom) AS area_m2 FROM cells
         )
         SELECT c.id, ST_Y(ST_Transform(c.centre, 4326)) AS lat, ST_X(ST_Transform(c.centre, 4326)) AS lon,
                c.area_m2,
@@ -145,48 +157,53 @@ def measure(cells: list[dict], target: str, snapshot_id: int, roads_key: str | N
               AND ST_DWithin(ST_Transform(r.geom, 32636), c.centre, %(street_m)s)
             ORDER BY ST_Distance(ST_Transform(r.geom, 32636), c.centre) LIMIT 1
         ) street ON true
-    """, {"ids": [c["id"] for c in cells], "gjs": [json.dumps(c["geometry"]) for c in cells],
-          "snapshot": snapshot_id, "target": target, "roads": roads_key, "main": list(MAIN_ROADS),
-          "buildings": buildings_key, "street_m": STREET_SEARCH_M, "grid": GRID_M})
+    """, {**_point_params(cells), "snapshot": snapshot_id, "target": target, "roads": roads_key,
+          "main": list(MAIN_ROADS), "buildings": buildings_key, "street_m": STREET_SEARCH_M, "grid": GRID_M})
     return {r["id"]: dict(r) for r in rows}
 
 
 def measure_zoning(cells: list[dict], zones: list[dict]) -> dict:
-    """Per cell id: area inside the approved master plan (m², streets included), its non-street part, the
-    zone-value-weighted area, and the (non-street) zone covering most of the cell.
-    `zones` = GeoJSON features with properties.category (the zone name)."""
+    """Per point id: area of its 100 m circle inside the approved master plan (m², streets included), the
+    non-street part, the zone-value-weighted area, and the (non-street) zone covering most of the circle.
+    `zones` = GeoJSON features with properties.category (the zone name). The zones go into a temporary table
+    with a spatial index first: with thousands of points, an unindexed join is too slow."""
+    from geo import db
     polygons = [z for z in zones if z.get("geometry") and z["geometry"]["type"] in ("Polygon", "MultiPolygon")]
     if not cells or not polygons:
         return {}
-    values = [zone_class(z["properties"].get("category")) for z in polygons]
-    rows = _limited_query(f"""
-        WITH {CELLS_SQL}, raw AS (
-            SELECT ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(z.gj), 4326), 32636) AS geom, z.name, z.v
-            FROM unnest(%(zgj)s::text[], %(znames)s::text[], %(zv)s::float8[]) AS z(gj, name, v)
-        ), zones AS MATERIALIZED (       -- only zones touching an eligible cell are repaired and measured
-            SELECT ST_CollectionExtract(ST_MakeValid(r.geom), 3) AS geom, r.name, r.v FROM raw r
-            WHERE EXISTS (SELECT 1 FROM cells c WHERE r.geom && c.geom)
-        ), parts AS (
-            SELECT c.id, z.name, z.v, ST_Area(ST_Intersection(z.geom, c.geom, %(grid)s)) AS a
-            FROM cells c JOIN zones z ON z.geom && c.geom
-        )
-        SELECT id, sum(a) AS zoned_m2,                                   -- inside the plan (streets too)
-               COALESCE(sum(a) FILTER (WHERE v IS NOT NULL), 0) AS land_m2,  -- the non-street part
-               COALESCE(sum(a * v) FILTER (WHERE v IS NOT NULL), 0) AS weighted_m2,
-               (array_agg(name ORDER BY a DESC) FILTER (WHERE v IS NOT NULL))[1] AS main_zone
-        FROM parts WHERE a > 0 GROUP BY id
-    """, {"ids": [c["id"] for c in cells], "gjs": [json.dumps(c["geometry"]) for c in cells],
-          "zgj": [json.dumps(z["geometry"]) for z in polygons],
-          "znames": [z["properties"].get("category") or "" for z in polygons], "zv": [v for v, _ in values],
-          "grid": GRID_M})
+    with db.separate_transaction() as conn:
+        conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+        conn.execute("""
+            CREATE TEMP TABLE plan_zones ON COMMIT DROP AS
+            SELECT z.name, z.v, ST_CollectionExtract(ST_MakeValid(
+                   ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(z.gj), 4326), 32636)), 3) AS geom
+            FROM unnest(%(zgj)s::text[], %(znames)s::text[], %(zv)s::float8[]) AS z(gj, name, v)""",
+                     {"zgj": [json.dumps(z["geometry"]) for z in polygons],
+                      "znames": [z["properties"].get("category") or "" for z in polygons],
+                      "zv": [zone_class(z["properties"].get("category"))[0] for z in polygons]})
+        conn.execute("CREATE INDEX ON plan_zones USING gist (geom)")
+        conn.execute("ANALYZE plan_zones")
+        rows = conn.execute(f"""
+            WITH {POINTS_SQL}, parts AS (
+                SELECT c.id, z.name, z.v, ST_Area(ST_Intersection(z.geom, c.geom, %(grid)s)) AS a
+                FROM cells c JOIN plan_zones z ON z.geom && c.geom
+            )
+            SELECT id, sum(a) AS zoned_m2,                                   -- inside the plan (streets too)
+                   COALESCE(sum(a) FILTER (WHERE v IS NOT NULL), 0) AS land_m2,  -- the non-street part
+                   COALESCE(sum(a * v) FILTER (WHERE v IS NOT NULL), 0) AS weighted_m2,
+                   (array_agg(name ORDER BY a DESC) FILTER (WHERE v IS NOT NULL))[1] AS main_zone
+            FROM parts WHERE a > 0 GROUP BY id
+        """, {**_point_params(cells), "grid": GRID_M}).fetchall()
     return {r["id"]: dict(r) for r in rows}
 
 
 # ------------------------------------------------------------------ 3. criteria (pure)
 def criteria(cells: list[dict], measured: dict, zoning: dict | None, dropped: dict) -> tuple[list[dict], dict]:
-    """Each eligible cell with its criteria values (0..1), raw measurements and the criteria it has no data
-    for ("neutral", valued NEUTRAL). Criteria with data for too few cells are added to `dropped`
-    ({criterion: reason}). Returns (cells, dropped)."""
+    """Each eligible point with its criteria values (0..1), raw measurements and the criteria it has no data
+    for ("neutral", valued NEUTRAL). Criteria with data for too few points are added to `dropped`
+    ({criterion: reason}). Returns (points, dropped).
+    rules = the point's best rule strength relative to the strongest eligible point (IDW strengths are small);
+    buildings = footprint share in the circle relative to the most built eligible point (0 = no mapped building)."""
     out = []
     for cell in cells:
         m = measured.get(cell["id"], {})
@@ -199,7 +216,7 @@ def criteria(cells: list[dict], measured: dict, zoning: dict | None, dropped: di
                else None,
                "zoned_share": round(zoned_share, 3), "main_zone": z.get("main_zone"),
                "zone_class": zone_class(z.get("main_zone"))[1] if z.get("main_zone") else None}
-        values = {"rules": cell["rule"]["confidence"],
+        values = {"rules": cell["strength"],
                   "competition": 1.0 if raw["competitor_m"] is None else min(raw["competitor_m"] / COMPETITOR_FULL_M, 1.0),
                   "roads": None if raw["road_m"] is None else 1 - min(raw["road_m"] / ROAD_FULL_M, 1.0),
                   "zoning": (z["weighted_m2"] / z["land_m2"]) if zoned_share >= MIN_ZONED_SHARE and z.get("land_m2")
@@ -207,19 +224,21 @@ def criteria(cells: list[dict], measured: dict, zoning: dict | None, dropped: di
                   "buildings": raw["building_share"]}
         out.append({**cell, "raw": raw, "values": values})
 
-    # buildings: relative to the densest eligible cell; cells with no mapped building count as "no data"
+    # rules and buildings: relative to the strongest / most built eligible point
+    strongest = max((c["values"]["rules"] for c in out), default=0)
     shares = [c["values"]["buildings"] for c in out if c["values"]["buildings"]]
     top = max(shares) if shares else 0
     for c in out:
+        c["values"]["rules"] = c["values"]["rules"] / strongest if strongest else None
         b = c["values"]["buildings"]
-        c["values"]["buildings"] = b / top if b and top else None
+        c["values"]["buildings"] = None if b is None else (b / top if top else 0.0)
     dropped = dict(dropped)
     for name in ("roads", "zoning", "buildings"):
         if name in dropped:
             continue
         with_data = sum(c["values"][name] is not None for c in out)
         if not out or with_data < MIN_SHARE_WITH_DATA * len(out):
-            dropped[name] = "too_few_cells"
+            dropped[name] = "too_few_points"
     for c in out:
         for name in CRITERIA:
             if name in dropped:
@@ -245,68 +264,70 @@ def effective_weights(weights: dict, dropped: dict) -> dict:
     return {n: (max(float(weights.get(n, 0)), 0) / total if n in used else 0.0) for n in CRITERIA}
 
 
-# Evidence label thresholds, re-tuned 2026-12-22 for the big-city rules: over 357 best rules (6 places x 7
-# businesses, 500 m and 1 km) the confidence quartiles were 0.65 / 0.70-0.75 / 0.80 and the joint city cells
-# 21 / 27 / 40, so High is about the top quarter and Low about the bottom quarter.
-HIGH_CONFIDENCE, HIGH_CELLS = 0.80, 30
-LOW_CONFIDENCE, LOW_CELLS = 0.65, 20
+# Evidence label thresholds (IDW rules, set 2026-12-24 from 8,744 candidate points of 7 places x businesses:
+# best-rule times_chance quartiles 1.06 / 1.08 / 1.19, antecedent weight quartiles 0.14 / 0.22 / 0.37; see
+# docs/site_selection_plan.md). times_chance = the rule's lift / its lift in shuffled data;
+# antecedent_weight = IDW weight of the rule's farthest category at the point (0.3 = within about 170 m).
+HIGH_TIMES_CHANCE, HIGH_WEIGHT = 1.15, 0.3
+LOW_TIMES_CHANCE, LOW_WEIGHT = 1.06, 0.14
 
 
-def label(cell: dict, dropped: int = 0) -> str:
-    """Evidence label: high / medium / low, from the best rule (confidence, joint city cells) and missing data
-    (criteria neutral for this cell, criteria dropped for the whole area)."""
-    rule, neutral = cell["rule"], len(cell.get("neutral", []))
-    if rule["confidence"] < LOW_CONFIDENCE or rule["count"] < LOW_CELLS or neutral + dropped >= 2:
+def label(point: dict, dropped: int = 0) -> str:
+    """Evidence label: high / medium / low, from the best rule (how much it beats chance, how near its categories
+    are) and missing data (criteria neutral for this point + criteria dropped for the whole area)."""
+    times, near, neutral = point["rule"].get("times_chance") or 0, point["antecedent_weight"], len(point.get("neutral", []))
+    if times < LOW_TIMES_CHANCE or near < LOW_WEIGHT or neutral + dropped >= 2:
         return "low"
-    if rule["confidence"] >= HIGH_CONFIDENCE and rule["count"] >= HIGH_CELLS and neutral + dropped == 0:
+    if times >= HIGH_TIMES_CHANCE and near >= HIGH_WEIGHT and neutral + dropped == 0:
         return "high"
     return "medium"
 
 
-def _touches(a: str, b: str) -> bool:
-    """True if two grid cells (ids "i:j") are the same or neighbours (also diagonally)."""
-    (ai, aj), (bi, bj) = (map(int, a.split(":")), map(int, b.split(":")))
-    return abs(ai - bi) <= 1 and abs(aj - bj) <= 1
+def _too_close(a: dict, b: dict) -> bool:
+    """True if two points (UTM x, y in metres) are closer than MIN_SPACING_M."""
+    return (a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2 < MIN_SPACING_M ** 2
 
 
-def rank(cells: list[dict], weights: dict, dropped: dict, top_n: int = TOP_N) -> list[dict]:
-    """The top cells by weighted score (0-100); chosen cells never touch each other."""
+def rank(points: list[dict], weights: dict, dropped: dict, top_n: int = TOP_N) -> list[dict]:
+    """The top points by weighted score (0-100); chosen points are at least MIN_SPACING_M apart."""
     w = effective_weights(weights, dropped)
     scored = []
-    for c in cells:
-        score = sum(w[n] * c["values"][n] for n in CRITERIA if c["values"].get(n) is not None)
-        scored.append((round(100 * score, 1), c))
-    scored.sort(key=lambda sc: (-sc[0], -sc[1]["rule"]["count"], sc[1]["id"]))
+    for p in points:
+        score = sum(w[n] * p["values"][n] for n in CRITERIA if p["values"].get(n) is not None)
+        scored.append((round(100 * score, 1), p))
+    scored.sort(key=lambda sp: (-sp[0], -sp[1]["strength"], sp[1]["id"]))
     chosen = []
-    for score, c in scored:
-        if any(_touches(c["id"], other["id"]) for other in chosen):
+    for score, p in scored:
+        if any(_too_close(p, other) for other in chosen):
             continue
-        chosen.append({**c, "score": score, "label": label(c, len(dropped))})
+        chosen.append({**p, "score": score, "label": label(p, len(dropped))})
         if len(chosen) == top_n:
             break
     return chosen
 
 
 def table_rows(ranked: list[dict]) -> list[dict]:
-    """The ranked cells as rows for the app's table and the report (no geometry)."""
-    return [{"rank": i, "cell_id": c["id"], "score": c["score"], "label": c["label"],
-             "lat": round(c["raw"]["lat"], 5) if c["raw"]["lat"] is not None else None,
-             "lon": round(c["raw"]["lon"], 5) if c["raw"]["lon"] is not None else None,
-             "street": c["raw"]["street"], "street_en": c["raw"]["street_en"],
-             "antecedent": c["rule"]["antecedent"], "confidence": round(c["rule"]["confidence"], 3),
-             "rule_cells": c["rule"]["count"], "rule_count": c["rule_count"],
-             "competitor_m": c["raw"]["competitor_m"], "road_m": c["raw"]["road_m"],
-             "main_zone": c["raw"]["main_zone"], "zone_class": c["raw"]["zone_class"],
-             "building_percent": round(100 * c["raw"]["building_share"], 1)
-             if c["raw"]["building_share"] is not None else None,
-             "values": c["values"], "neutral": c["neutral"]}
-            for i, c in enumerate(ranked, 1)]
+    """The ranked points as rows for the app's table and the report."""
+    return [{"rank": i, "point_id": p["id"], "score": p["score"], "label": p["label"],
+             "lat": round(p["lat"], 5), "lon": round(p["lon"], 5),
+             "street": p["raw"]["street"], "street_en": p["raw"]["street_en"],
+             "antecedent": p["rule"]["antecedent"], "confidence": round(p["rule"]["confidence"], 3),
+             "times_chance": round(p["rule"]["times_chance"], 2) if p["rule"].get("times_chance") else None,
+             "antecedent_m": round(50 / p["antecedent_weight"]) if p["antecedent_weight"] < 1 else 50,
+             "rule_businesses": p["rule"]["count"], "rule_count": p["rule_count"],
+             "competitor_m": p["raw"]["competitor_m"], "road_m": p["raw"]["road_m"],
+             "main_zone": p["raw"]["main_zone"], "zone_class": p["raw"]["zone_class"],
+             "building_percent": round(100 * p["raw"]["building_share"], 1)
+             if p["raw"]["building_share"] is not None else None,
+             "values": p["values"], "neutral": p["neutral"]}
+            for i, p in enumerate(ranked, 1)]
 
 
-def apply_weights(site: dict, weights: dict, source: str) -> dict:
-    """Rank the site's cells again with new weights; updates and returns `site` (the stored result)."""
+def apply_weights(site: dict, points: list[dict], weights: dict, source: str) -> dict:
+    """Rank the scored points again with new weights; updates and returns `site` (the stored result).
+    `points` (all scored candidates, thousands) are kept in the session, not in `site` (sent to the browser)."""
     clean = {n: max(0.0, min(float(weights.get(n, 0)), 100.0)) for n in CRITERIA}
-    ranked = rank(site["cells"], clean, site["dropped"])
+    ranked = rank(points, clean, site["dropped"])
     site.update({"weights": clean, "weights_source": source,
                  "effective_weights": {n: round(v, 4) for n, v in effective_weights(clean, site["dropped"]).items()},
                  "ranking": table_rows(ranked)})
@@ -314,20 +335,20 @@ def apply_weights(site: dict, weights: dict, source: str) -> dict:
 
 
 def layer_for(site: dict) -> dict:
-    """The map layer: the ranked cells (numbered) and the mapped competitors."""
-    by_id = {c["id"]: c for c in site["cells"]}
-    features = [{"type": "Feature", "geometry": by_id[r["cell_id"]]["geometry"],
+    """The map layer: the ranked points (numbered, with their 100 m circle) and the mapped competitors."""
+    features = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [r["lon"], r["lat"]]},
                  "properties": {"rank": r["rank"], "score": r["score"], "label": r["label"],
                                 "lat": r["lat"], "lon": r["lon"]}}
-                for r in site["ranking"] if r["cell_id"] in by_id]
-    return {"kind": "site", "target": site["target"], "geojson": {"type": "FeatureCollection", "features": features},
+                for r in site["ranking"]]
+    return {"kind": "site", "target": site["target"], "circle_m": CIRCLE_M,
+            "geojson": {"type": "FeatureCollection", "features": features},
             "competitors": site.get("competitors", [])}
 
 
 def table_for(site: dict) -> dict:
     """The app's / report's results table (the ranking + what the model and the report must know)."""
-    keys = ("target", "cell_size_m", "retried_cell_size", "weights", "weights_source", "effective_weights",
-            "dropped", "eligible_count", "competitor_count", "population", "gaza", "rule_source")
+    keys = ("target", "radius_m", "retried_radius", "sample_spacing_m", "weights", "weights_source",
+            "effective_weights", "dropped", "eligible_count", "competitor_count", "population", "gaza", "rule_source")
     return {"kind": "site", **{k: site.get(k) for k in keys}, "rows": site["ranking"]}
 
 

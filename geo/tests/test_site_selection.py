@@ -1,16 +1,18 @@
-"""Site finder scoring (geo/site_selection.py) on hand-made cells: no database needed."""
+"""Site finder scoring (geo/site_selection.py) on hand-made points: no database needed."""
 import pytest
 
 from geo import site_selection as ss
 
 
-def rule(confidence=0.8, count=10, antecedent=("schools",)):
+def rule(confidence=0.8, count=10, antecedent=("schools",), times=1.2):
     return {"antecedent": list(antecedent), "consequent": "cafes", "confidence": confidence, "count": count,
-            "lift": 1.5}
+            "lift": 1.5, "times_chance": times}
 
 
-def cell(cell_id, values, conf=0.8, count=10, neutral=()):
-    return {"id": cell_id, "geometry": {"type": "Polygon", "coordinates": []}, "rule": rule(conf, count),
+def cell(point_id, values, times=1.2, weight=0.5, neutral=(), x=None, y=0.0, strength=0.4):
+    """A scored point; x defaults to 1 km per id number so points are far apart."""
+    return {"id": point_id, "lat": 31.9, "lon": 35.2, "x": x if x is not None else 1000.0 * int(point_id.split(":")[0]),
+            "y": y, "rule": rule(times=times), "antecedent_weight": weight, "strength": strength,
             "rule_count": 1, "values": values, "neutral": list(neutral),
             "raw": {"lat": 31.9, "lon": 35.2, "street": None, "street_en": None, "competitor_m": 500,
                     "road_m": 100, "building_share": 0.2, "main_zone": None, "zone_class": None}}
@@ -31,14 +33,16 @@ def test_zone_classes(name, value, key):
     assert ss.zone_class(name) == (value, key)
 
 
-def test_eligible_cells_take_the_best_rule():
+def test_eligible_points_take_the_strongest_rule():
     analysis = {"rules": [rule(0.6, 20), rule(0.9, 6), rule(0.9, 8)],
-                "cells": [{"id": "1:1", "geometry": {}, "items": ["schools"]},
-                          {"id": "2:2", "geometry": {}, "items": []}],
-                "candidates": [{"cell_id": "1:1", "rule_indices": [0, 1, 2]}]}
-    cells = ss.eligible_cells(analysis)
-    assert [c["id"] for c in cells] == ["1:1"]
-    assert cells[0]["rule_index"] == 2 and cells[0]["rule_count"] == 3   # same confidence: more cells wins
+                "candidates": [{"id": "1:1", "lat": 1, "lon": 2, "x": 0, "y": 0, "matches": [
+                    {"rule_index": 0, "antecedent_weight": 1.0, "strength": 0.6},
+                    {"rule_index": 1, "antecedent_weight": 0.5, "strength": 0.45},
+                    {"rule_index": 2, "antecedent_weight": 2 / 3, "strength": 0.6}]},
+                    {"id": "2:2", "lat": 1, "lon": 2, "x": 0, "y": 0, "matches": []}]}
+    points = ss.eligible_points(analysis)
+    assert [p["id"] for p in points] == ["1:1"]
+    assert points[0]["rule_index"] == 0 and points[0]["rule_count"] == 3   # same strength: more businesses wins
 
 
 def test_weights_are_shared_among_used_criteria():
@@ -49,11 +53,12 @@ def test_weights_are_shared_among_used_criteria():
     assert ss.effective_weights(full(0), {})["roads"] == pytest.approx(0.2)   # all zero: equal weights
 
 
-def test_rank_orders_by_score_and_keeps_cells_apart():
-    cells = [cell("0:0", full(0.9)), cell("0:1", full(1.0)), cell("5:5", full(0.5)), cell("9:9", full(0.2))]
-    ranked = ss.rank(cells, ss.preset_for("cafes"), {})
-    assert [c["id"] for c in ranked] == ["0:1", "5:5", "9:9"]     # 0:0 touches 0:1
-    assert ranked[0]["score"] == 100.0 and ranked[1]["score"] == 50.0
+def test_rank_orders_by_score_and_keeps_points_500_m_apart():
+    points = [cell("0:0", full(0.9), x=0), cell("0:1", full(1.0), x=499), cell("0:2", full(0.8), x=999),
+              cell("5:5", full(0.5)), cell("9:9", full(0.2))]
+    ranked = ss.rank(points, ss.preset_for("cafes"), {})
+    assert [p["id"] for p in ranked] == ["0:1", "0:2", "5:5", "9:9"]   # 0:0 is 499 m from 0:1: left out
+    assert ranked[0]["score"] == 100.0 and ranked[2]["score"] == 50.0
 
 
 def test_changing_weights_changes_the_order():
@@ -68,18 +73,18 @@ def test_top_n():
     assert len(ss.rank(cells, full(1), {})) == ss.TOP_N
 
 
-@pytest.mark.parametrize("conf, count, neutral, dropped, expected", [
-    (0.8, 30, [], 0, "high"), (0.79, 30, [], 0, "medium"), (0.9, 29, [], 0, "medium"),
-    (0.9, 40, ["roads"], 0, "medium"), (0.9, 40, [], 1, "medium"),      # missing data: never high
-    (0.64, 40, [], 0, "low"), (0.9, 19, [], 0, "low"),
-    (0.9, 40, ["roads"], 1, "low"), (0.9, 40, ["roads", "zoning"], 0, "low")])
-def test_labels(conf, count, neutral, dropped, expected):
-    assert ss.label(cell("0:0", full(1), conf, count, neutral), dropped) == expected
+@pytest.mark.parametrize("times, weight, neutral, dropped, expected", [
+    (1.15, 0.3, [], 0, "high"), (1.14, 0.3, [], 0, "medium"), (1.3, 0.29, [], 0, "medium"),
+    (1.3, 1.0, ["roads"], 0, "medium"), (1.3, 1.0, [], 1, "medium"),      # missing data: never high
+    (1.05, 1.0, [], 0, "low"), (1.3, 0.1, [], 0, "low"),
+    (1.3, 1.0, ["roads"], 1, "low"), (1.3, 1.0, ["roads", "zoning"], 0, "low")])
+def test_labels(times, weight, neutral, dropped, expected):
+    assert ss.label(cell("0:0", full(1), times, weight, neutral), dropped) == expected
 
 
 def test_criteria_values_neutral_and_dropped():
-    cells = [{**cell("0:0", {}), "values": None}, {**cell("4:4", {}), "values": None},
-             {**cell("8:8", {}), "values": None}]
+    cells = [{**cell("0:0", {}, strength=0.8), "values": None}, {**cell("4:4", {}, strength=0.4), "values": None},
+             {**cell("8:8", {}, strength=0.2), "values": None}]
     measured = {
         "0:0": {"area_m2": 1000, "competitor_m": 2000, "road_m": 0, "building_m2": 200, "lat": 1, "lon": 2},
         "4:4": {"area_m2": 1000, "competitor_m": 250, "road_m": 500, "building_m2": 100, "lat": 1, "lon": 2},
@@ -90,28 +95,32 @@ def test_criteria_values_neutral_and_dropped():
     out, dropped = ss.criteria(cells, measured, zoning, {})
     assert dropped == {}
     v = {c["id"]: c["values"] for c in out}
-    assert v["0:0"] == {"rules": 0.8, "competition": 1.0, "roads": 1.0, "zoning": 1.0, "buildings": 1.0}
+    assert v["0:0"] == {"rules": 1.0, "competition": 1.0, "roads": 1.0, "zoning": 1.0, "buildings": 1.0}
+    assert v["4:4"]["rules"] == 0.5 and v["8:8"]["rules"] == 0.25          # relative to the strongest point
     assert v["4:4"]["competition"] == 0.25 and v["4:4"]["roads"] == 0.5 and v["4:4"]["zoning"] == 0.5
     assert v["4:4"]["buildings"] == 0.5
     assert v["8:8"]["competition"] == 1.0 and v["8:8"]["roads"] == 0.0     # no competitor at all: full marks
+    assert v["8:8"]["buildings"] == 0.0                                       # no mapped building: 0, not neutral
     eight = next(c for c in out if c["id"] == "8:8")
-    assert eight["neutral"] == ["zoning", "buildings"] and v["8:8"]["zoning"] == ss.NEUTRAL
+    assert eight["neutral"] == ["zoning"] and v["8:8"]["zoning"] == ss.NEUTRAL
 
 
 def test_criterion_without_data_is_dropped():
     cells = [{**cell(f"{3 * i}:0", {}), "values": None} for i in range(3)]
-    measured = {c["id"]: {"area_m2": 1000, "competitor_m": 100, "road_m": 50, "building_m2": 0, "lat": 1, "lon": 2}
-                for c in cells}
+    measured = {c["id"]: {"area_m2": 1000, "competitor_m": 100, "road_m": 50, "building_m2": None, "lat": 1,
+                          "lon": 2} for c in cells}
     out, dropped = ss.criteria(cells, measured, None, {"zoning": "gaza"})
-    assert dropped == {"zoning": "gaza", "buildings": "too_few_cells"}
+    assert dropped == {"zoning": "gaza", "buildings": "too_few_points"}
     assert all(c["values"]["zoning"] is None and c["neutral"] == [] for c in out)
 
 
 def test_apply_weights_builds_rows_and_layer():
-    site = {"target": "cafes", "cells": [cell("0:0", full(1)), cell("5:5", full(0.5))], "dropped": {}}
-    ss.apply_weights(site, {"rules": 50, "competition": 50}, "user")
+    site = {"target": "cafes", "dropped": {}}
+    ss.apply_weights(site, [cell("0:0", full(1)), cell("5:5", full(0.5))], {"rules": 50, "competition": 50}, "user")
     assert site["weights_source"] == "user" and site["effective_weights"]["rules"] == 0.5
-    assert [r["rank"] for r in site["ranking"]] == [1, 2] and site["ranking"][0]["cell_id"] == "0:0"
+    assert [r["rank"] for r in site["ranking"]] == [1, 2] and site["ranking"][0]["point_id"] == "0:0"
+    assert site["ranking"][0]["antecedent_m"] == 100 and site["ranking"][0]["times_chance"] == 1.2   # weight .5
     layer = ss.layer_for(site)
-    assert layer["kind"] == "site" and layer["geojson"]["features"][0]["properties"]["rank"] == 1
+    assert layer["kind"] == "site" and layer["geojson"]["features"][0]["geometry"]["type"] == "Point"
+    assert layer["geojson"]["features"][0]["properties"]["rank"] == 1 and layer["circle_m"] == ss.CIRCLE_M
     assert ss.table_for(site)["kind"] == "site"

@@ -124,7 +124,7 @@ LEGEND = {
     "point": "yellow dot = the point chosen on the map",
     "population_change": "purple circles = localities, labelled with their population change in %",
     "route": "thick blue line = fastest driving route, green dot = start (A), red dot = end (B)",
-    "site": "numbered squares = the ranked areas for opening the business (1 = best; green = high, amber = medium, "
+    "site": "numbered dots = the ranked places for opening the business (1 = best; green = high, amber = medium, "
             "grey = low evidence), small dark dots = mapped competitors",
 }
 

@@ -1,7 +1,7 @@
 // The map (Leaflet): study area, served areas (green), coverage gaps (red), buildings and roads, facility markers,
 // the fastest route (blue), click to choose a point, drawing tools for an area, a route button and a legend.
 import { useEffect, useRef, useState } from 'react'
-import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
+import { Circle, CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import { circleMarker, type Polygon } from 'leaflet'
 import type { Feature } from 'geojson'
 import '@geoman-io/leaflet-geoman-free'
@@ -20,7 +20,7 @@ export const classColor = (i: number) => CLASS_COLORS[i % CLASS_COLORS.length]
 
 type OfficialLayer = Extract<Layer, { kind: 'geomolg' }>
 type SiteLayer = Extract<Layer, { kind: 'site' }>
-// Site finder: ranked cells coloured by evidence label (colours in index.css)
+// Site finder: ranked places coloured by evidence label (colours in index.css)
 const SITE_COLORS: Record<string, string> = {
   high: 'var(--site-high)', medium: 'var(--site-medium)', low: 'var(--site-low)',
 }
@@ -161,14 +161,16 @@ export default function MapView({ studyArea, layers, shownTypes, version, busy, 
                 </Popup>
               </CircleMarker>
             )))}
-          {site?.geojson && (
-            // site finder: the ranked cells, numbered (1 = best)
-            <GeoJSON key={`site-${version}-${lang}`} data={site.geojson}
-                     style={(f) => ({ color: SITE_COLORS[f?.properties?.label] ?? SITE_COLORS.low, weight: 2,
-                                      fillOpacity: 0.35 })}
-                     onEachFeature={(f, shape) => shape.bindTooltip(
-                       `${f.properties.rank}`, { permanent: true, direction: 'center', className: 'site-rank' })} />
-          )}
+          {site?.geojson && 'features' in site.geojson && (site.geojson as { features: Feature[] }).features.map((f) => {
+            // site finder: the ranked places (points), numbered (1 = best), with the circle measured around them
+            const p = f.properties ?? {}
+            const color = SITE_COLORS[p.label] ?? SITE_COLORS.low
+            return (
+              <Circle key={`site-${version}-${p.rank}`} center={[p.lat, p.lon]} radius={site.circle_m ?? 100}
+                      bubblingMouseEvents={false} pathOptions={{ color, weight: 2, fillOpacity: 0.35 }}>
+                <Tooltip permanent direction="center" className="site-rank">{p.rank}</Tooltip>
+              </Circle>)
+          })}
           {site?.competitors.map((c, i) => (
             <CircleMarker key={`${version}-competitor-${i}`} center={[c.lat, c.lon]} radius={4}
                           bubblingMouseEvents={false}

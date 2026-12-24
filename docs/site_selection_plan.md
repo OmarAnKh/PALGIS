@@ -68,14 +68,16 @@ The mapping lives in one small table in code, with both languages for the class 
 
 Presets are starting points, stated as such in the UI; the user changes them with sliders.
 
-## 4. Evidence label (re-tuned 2026-12-22 for the big-city rules)
+## 4. Evidence label (re-tuned 2026-12-24 for the IDW rules)
 
-- **High:** best rule confidence ≥ 0.80, ≥ 30 joint city cells, and no criterion missing (neutral or dropped).
-- **Low:** confidence < 0.65, or < 20 joint city cells, or 2+ criteria missing (neutral for the cell + dropped).
+- **High:** best rule ≥ 1.15 × chance, its antecedent weight ≥ 0.3 (categories within about 170 m), no criterion
+  missing (neutral or dropped).
+- **Low:** < 1.06 × chance, or antecedent weight < 0.14 (farther than about 360 m), or 2+ criteria missing.
 - **Medium:** everything else.
-- Why: over 357 best rules (6 places × 7 businesses, 500 m and 1 km) the quartiles were 0.65 / 0.70–0.75 / 0.80
-  (confidence) and 21 / 27 / 40 (cells): High ≈ top quarter, Low ≈ bottom quarter. The first thresholds
-  (≥ 10 cells, ≥ 0.75) were for one city's rules; with pooled city rules about half the cells became High.
+- Why: over the eligible points of 7 pilot places the quartiles were 1.06 / 1.08 / 1.19 (× chance) and
+  0.14 / 0.22 / 0.37 (antecedent weight): Low ≈ bottom quarter, High ≈ the top. Most places end Low or Medium,
+  because the best city rules are only a little above chance.
+- (2026-12-22 grid version: confidence ≥ 0.80 and ≥ 30 joint city cells for High.)
 
 ## 5. Flow
 
@@ -129,3 +131,15 @@ site to sign for.
 - So a village (e.g. Beit Iba) now gets a ranking; before, it had too few mapped businesses for any rule.
 - The 500 m → 1 km retry stays: it now means "the cities have no rule for this business at 500 m".
 - Default support 2% of the pooled city cells. Panel, report and model say which cities taught the rules.
+
+## Change 2026-12-24: inverse-distance points instead of grid cells
+
+- Each mapped business is a basket of the categories within the radius, weighted `min(1, 50 m / d)`
+  (see `docs/spatial_associations.md`). Rules must beat the same rule in 20 shuffles of the city data.
+- Candidates are sample points every 100 m (≤ 4,000) with a matching rule and no target within 100 m.
+- Rules criterion = strength (weighted confidence × antecedent weight) ÷ the strongest point. Zoning and buildings are
+  measured in a 100 m circle around each point (zoning via a temporary indexed table: the direct join timed out).
+  Buildings = 0 when buildings are loaded but none is in the circle.
+- Spacing: listed points at least 500 m apart. Scored points stay on the server (`Session.site_points`) for re-ranking;
+  the browser gets only the top 10.
+- The 500 m → 1 km retry stays. Table columns: weighted confidence, × chance, rule within ~m (= 50 ÷ weight).

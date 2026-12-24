@@ -32,6 +32,7 @@ class Session:
     view: dict = field(default_factory=dict)             # map layers, table, chart, stats, citations
     route_points: dict = field(default_factory=dict)     # {"start": (lat, lon), "end": (lat, lon)} set on the map
     report: dict | None = None
+    site_points: dict = field(default_factory=dict)      # {site id: all scored site-finder points} (re-ranking)
     log: ToolLog = field(default_factory=ToolLog)
 
     # ---------------------------------------------------------- study area setters

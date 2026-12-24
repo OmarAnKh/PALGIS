@@ -73,21 +73,21 @@ export type Layer =
   | { kind: 'route'; geojson: GeoJsonObject | null; start: RoutePlace; end: RoutePlace }
   | { kind: 'geomolg'; layer: string; name_ar: string; name_en: string; geometry: OfficialGeometry;
       geojson: GeoJsonObject | null; classes: OfficialClass[] }
-  | { kind: 'site'; target: string; geojson: GeoJsonObject | null; competitors: SiteCompetitor[] }
+  | { kind: 'site'; target: string; circle_m: number; geojson: GeoJsonObject | null; competitors: SiteCompetitor[] }
 
 // ---- Site finder (geo/site_selection.py): ranked areas for opening a business
 export type SiteCriterion = 'rules' | 'competition' | 'roads' | 'zoning' | 'buildings'
 export const SITE_CRITERIA: SiteCriterion[] = ['rules', 'competition', 'roads', 'zoning', 'buildings']
 export type SiteLabel = 'high' | 'medium' | 'low'
-/** Why a criterion is not used: no data loaded, Gaza (no GeoMOLG), GeoMOLG down, or data for too few cells */
-export type SiteDropReason = 'not_loaded' | 'gaza' | 'geomolg_unavailable' | 'too_many_features' | 'too_few_cells'
+/** Why a criterion is not used: no data loaded, Gaza (no GeoMOLG), GeoMOLG down, or data for too few points */
+export type SiteDropReason = 'not_loaded' | 'gaza' | 'geomolg_unavailable' | 'too_many_features' | 'too_few_points'
 
 export interface SiteCompetitor { name: string; name_en: string; lat: number; lon: number }
 
-/** One ranked cell (a row of the table). Distances in metres; values 0..1 (null = criterion not used). */
+/** One ranked place = a sample point (a row of the table). Distances in metres; values 0..1 (null = not used). */
 export interface SiteRow {
   rank: number
-  cell_id: string
+  point_id: string
   score: number          // 0-100
   label: SiteLabel
   lat: number | null
@@ -95,8 +95,10 @@ export interface SiteRow {
   street: string | null
   street_en: string | null
   antecedent: string[]   // business categories of the best matching rule
-  confidence: number
-  rule_cells: number
+  confidence: number      // weighted confidence of the best rule
+  times_chance: number | null   // its lift / the same rule's lift in shuffled data
+  antecedent_m: number    // the rule's farthest category is about this far (from its IDW weight)
+  rule_businesses: number // city businesses with the whole rule within the radius
   rule_count: number
   competitor_m: number | null
   road_m: number | null
@@ -104,15 +106,16 @@ export interface SiteRow {
   zone_class: string | null
   building_percent: number | null
   values: Record<SiteCriterion, number | null>
-  neutral: SiteCriterion[]   // no data for this cell: valued 0.5
+  neutral: SiteCriterion[]   // no data for this place: valued 0.5
 }
 
 export interface SiteResult {
   id: number
   target: string
   area: AreaNames
-  cell_size_m: number
-  retried_cell_size: number | null
+  radius_m: number
+  retried_radius: number | null
+  sample_spacing_m: number | null
   downloaded: string
   dropped: Partial<Record<SiteCriterion, SiteDropReason>>
   eligible_count: number

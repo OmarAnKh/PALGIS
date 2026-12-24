@@ -48,8 +48,9 @@ export default function SitePanel({ site, busy, onRerank }: Props) {
     <div className="card site-panel">
       <h3><MapPinned aria-hidden className="inline size-4" /> {t('siteTitle', { type: target, area })}</h3>
       <p className="site-meta">
-        {t('siteMeta', { n: site.eligible_count, d: site.cell_size_m, c: site.competitor_count, date: site.downloaded })}
-        {site.retried_cell_size != null && <> {t('siteRetried', { from: site.retried_cell_size, to: site.cell_size_m })}</>}
+        {t('siteMeta', { n: site.eligible_count, s: site.sample_spacing_m ?? 100, d: site.radius_m,
+          c: site.competitor_count, date: site.downloaded })}
+        {site.retried_radius != null && <> {t('siteRetried', { from: site.retried_radius, to: site.radius_m })}</>}
         {site.population && <> {t('sitePopulation', { n: site.population.value.toLocaleString('en'), year: site.population.year })}
           {site.gaza && <> {t('sitePreWar')}</>}</>}
       </p>
@@ -98,13 +99,14 @@ export default function SitePanel({ site, busy, onRerank }: Props) {
             </thead>
             <tbody>
               {site.ranking.map((r) => (
-                <tr key={r.cell_id}>
+                <tr key={r.point_id}>
                   <td>{r.rank}</td>
                   <td dir="auto">{place(r, lang, t)}<div className="small muted" dir="ltr">{coords(r)}</div></td>
                   <td><b>{r.score}</b></td>
                   <td><span className={`site-label site-label-${r.label}`}>{t(`siteLabel_${r.label}` as TextKey)}</span></td>
                   <td>{r.antecedent.map(business).join(' + ')} ⇒ {target}
-                    <div className="small muted">{t('siteRuleConfidence', { p: Math.round(100 * r.confidence), n: r.rule_cells })}</div></td>
+                    <div className="small muted">{t('siteRuleConfidence', { p: Math.round(100 * r.confidence),
+                      x: r.times_chance ?? '—', m: r.antecedent_m })}</div></td>
                   <td>{metres(r.competitor_m, t)}</td>
                   <td>{flagged(r, 'roads', site) ?? metres(r.road_m, t)}</td>
                   <td dir="auto">{flagged(r, 'zoning', site) ?? zone(r, lang, t)}</td>
@@ -157,10 +159,11 @@ function zone(r: SiteRow, lang: 'ar' | 'en', t: T): string {
 function downloadCsv(site: SiteResult, business: (key: string) => string, lang: 'ar' | 'en', t: T) {
   const quote = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`
   const head = ['#', t('siteColPlace'), 'lat', 'lon', t('siteColScore'), t('siteColEvidence'), t('siteColRule'),
-    'confidence', t('siteColCompetitor'), t('siteColRoad'), t('siteColZone'), t('siteColBuildings')]
+    'weighted_confidence', 'times_chance', 'rule_within_m', t('siteColCompetitor'), t('siteColRoad'), t('siteColZone'),
+    t('siteColBuildings')]
   const rows = site.ranking.map((r) => [r.rank, place(r, lang, t), r.lat, r.lon, r.score,
     t(`siteLabel_${r.label}` as TextKey), `${r.antecedent.map(business).join(' + ')} => ${business(site.target)}`,
-    r.confidence, r.competitor_m, r.road_m, r.main_zone, r.building_percent])
+    r.confidence, r.times_chance, r.antecedent_m, r.competitor_m, r.road_m, r.main_zone, r.building_percent])
   const text = [head, ...rows].map((row) => row.map(quote).join(',')).join('\n')
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' }))
