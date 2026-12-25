@@ -3,6 +3,16 @@
 An AI assistant (Arabic and English) that gives spatial answers and one-page reports about Palestinian
 localities in **all of Palestine** (West Bank and Gaza Strip, 463 PCBS localities in 16 governorates).
 
+## Team
+
+**Supervisor** **Dr.Ehab Hijazi** 
+
+| Role | Name |
+|---|---|
+| Student | **Jaber Allawnah** |
+| Student | **Omar Khalili** |
+| Student | **Saleh Owes** |
+
 > **Value:** planners get an evidence-backed answer to a planning question in minutes, without GIS
 > expertise. Every figure is traceable to its source, and every step shows why it was needed.
 
@@ -13,14 +23,7 @@ meaning) within 7 days gets the saved result at once, marked ⚡, with a «إع�
 
 ![Containers](docs/diagrams/img/architecture_containers.png)
 
-## Team
 
-| Role | Name |
-|---|---|
-| Student | **Jaber Allawnah** |
-| Student | **Omar Khalili** |
-| Student | **Saleh Owes** |
-| Supervisor | **Ehab Hijazi** |
 
 ## Quick start
 
