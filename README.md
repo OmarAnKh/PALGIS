@@ -13,6 +13,15 @@ meaning) within 7 days gets the saved result at once, marked ⚡, with a «إع�
 
 ![Containers](docs/diagrams/img/architecture_containers.png)
 
+## Team
+
+| Role | Name |
+|---|---|
+| Student | **Jaber Allawnah** |
+| Student | **Omar Khalili** |
+| Student | **Saleh Owes** |
+| Supervisor | **Ehab Hijazi** |
+
 ## Quick start
 
 You need **Docker Desktop** (Windows / Mac) or Docker Engine (Linux), and a free **Groq API key**

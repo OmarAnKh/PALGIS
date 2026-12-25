@@ -157,7 +157,7 @@ npm install @mermaid-js/mermaid-cli           # in any folder outside the projec
 npx mmdc -i docs/diagrams/architecture.md -o docs/diagrams/img/architecture.png -c docs/diagrams/mermaid.json -s 2 -b white
 ```
 Rename the outputs to the names the pages use: `architecture-1/2` → `architecture_context` / `architecture_containers`,
-`sequence-1/2/3` → `sequence_ask` / `sequence_report` / `sequence_associations`, `geomolg-1/2` → `geomolg_architecture` / `geomolg_sequence`
+`sequence-1/2/3/4` → `sequence_ask` / `sequence_report` / `sequence_associations` / `sequence_site_finder`, `geomolg-1/2` → `geomolg_architecture` / `geomolg_sequence`
 (PNG and SVG). Run one `mmdc` at a time: two at once can fail to start Chrome.
 Keep Arabic out of the diagram labels: the image renderer draws mixed Arabic / English in the wrong order.
 

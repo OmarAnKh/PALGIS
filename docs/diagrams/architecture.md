@@ -51,11 +51,12 @@ flowchart LR
     end
 
     subgraph app["Docker container: app (Python 3.13)"]
-        api["<b>Backend API</b><br/>[FastAPI]<br/><small>Sessions, /api/ask, /api/area/*,<br/>/api/associations/*, /api/report/*,<br/>report pages</small>"]
+        api["<b>Backend API</b><br/>[FastAPI]<br/><small>Sessions, /api/ask, /api/area/*,<br/>/api/associations/*, /api/site/rerank,<br/>/api/report/*, report pages</small>"]
         agent["<b>Agent</b><br/>[LangChain + Groq]<br/><small>Picks tools (max 6 calls),<br/>writes the answer. Logs each<br/>step with its reason.</small>"]
         cache["<b>Saved results</b><br/>[answer_cache, step_cache]<br/><small>Same meaning → saved answer,<br/>7 days</small>"]
-        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, spatial associations,<br/>locality report, documents,<br/>GeoMOLG at a point / in an area</small>"]
-        assoc["<b>Association engine</b><br/>[geo/association.py]<br/><small>Grid baskets in PostGIS,<br/>Apriori rules + candidate areas.<br/>No LLM, no Groq.</small>"]
+        tools["<b>Analysis tools</b><br/>[tools.py + geo/]<br/><small>Study area, facilities, nearest,<br/>coverage gap, rates, built-up,<br/>fastest route, spatial associations,<br/>site finder, locality report, documents,<br/>GeoMOLG at a point / in an area</small>"]
+        assoc["<b>Association engine</b><br/>[geo/association.py, city_rules.py]<br/><small>Inverse-distance baskets in PostGIS,<br/>weighted Apriori learned from the<br/>big cities, chance test (20 shuffles),<br/>candidate points. No LLM, no Groq.</small>"]
+        site["<b>Site finder</b><br/>[geo/site_selection.py]<br/><small>Scores candidate points: rules,<br/>competitors, main roads, zoning,<br/>buildings. Top 10, sliders.</small>"]
         hub["<b>MCP hub</b><br/>[mcp_hub.py]<br/><small>One stdio session per server</small>"]
 
         subgraph mcp["MCP servers (separate processes)"]
@@ -70,7 +71,7 @@ flowchart LR
     end
 
     subgraph dbc["Docker container: db"]
-        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network, business<br/>snapshot, master-plan snapshot,<br/>saved results</small>")]
+        db[("<b>PostgreSQL + PostGIS<br/>+ pgRouting</b><br/><small>Localities, facilities, roads,<br/>buildings, road network, business<br/>snapshot, big-city baskets,<br/>master-plan snapshot, saved results</small>")]
     end
 
     subgraph ext["External services"]
@@ -94,6 +95,10 @@ flowchart LR
     tools -- "spatial SQL<br/>[psycopg]" --> db
     api -- "/api/associations/*" --> assoc
     tools -- "spatial_associations" --> assoc
+    tools -- "site_finder" --> site
+    api -- "/api/site/rerank" --> site
+    site -- "rules + candidates" --> assoc
+    site -- "criteria SQL<br/>[psycopg]" --> db
     assoc -- "snapshot SQL<br/>[psycopg]" --> db
     cache -- "SQL" --> db
     tools -- "on-demand downloads" --> osm
@@ -105,7 +110,7 @@ flowchart LR
     classDef store fill:#2f7d4f,stroke:#1f5535,color:#fff
     classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#fff
     classDef person fill:#08427b,stroke:#052e56,color:#fff
-    class fe,api,agent,tools,cache,hub,assoc,mosm,mpcbs,mdocs,marc container
+    class fe,api,agent,tools,cache,hub,assoc,site,mosm,mpcbs,mdocs,marc container
     class db,idx,csv store
     class groq,osm,arcgis external
     class user person

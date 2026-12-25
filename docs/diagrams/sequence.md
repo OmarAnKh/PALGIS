@@ -115,6 +115,8 @@ sequenceDiagram
 
 The Associations page does not use the LLM agent and needs no Groq key. The chat tool
 `spatial_associations` calls the same engine and links to this page. Results are never answer-cached.
+The rules are learned from the big West Bank cities (stored once by `scripts/build_city_rules.py`) and applied to
+the study area.
 
 ![Associations analysis](img/sequence_associations.png)
 
@@ -125,22 +127,66 @@ sequenceDiagram
     participant FE as Associations page<br/>(React, in the browser)
     participant API as Backend<br/>(FastAPI)
     participant EN as Association engine<br/>(geo/association.py)
+    participant CR as City rules<br/>(geo/city_rules.py)
     participant DB as PostGIS<br/>(business snapshot)
 
-    U->>FE: picks a study area, categories, cell size, optional target
-    FE->>API: POST /api/associations/analyze {categories, cell_size_m, target, thresholds}<br/>header X-Session-Id
+    U->>FE: picks a study area, categories, radius (250 / 500 / 1000 m), optional target
+    FE->>API: POST /api/associations/analyze {categories, radius_m, target, thresholds}<br/>header X-Session-Id
     API->>API: read this user's study area (400 if none)
-    API->>EN: analyze(area, categories, cell_size_m, target)
-    EN->>DB: open one REPEATABLE READ snapshot, 45 s timeout
-    EN->>DB: latest business_snapshot (data_required if missing or stale)
-    EN->>DB: clip area to coverage, build the metric grid, assign each point once
-    DB-->>EN: one basket of categories per cell (empty cells included)
-    EN->>EN: Apriori up to three categories, rules with support, confidence and lift
+    API->>EN: analyze(area, categories, radius_m, target)
+    EN->>CR: get(snapshot)
+    CR->>DB: city_idw_baskets (built once: baskets + 20 shuffles)
+    DB-->>CR: big-city baskets and shuffled lifts
+    CR-->>EN: baskets of 2,666 city businesses
+    EN->>EN: weighted Apriori (weight = min(1, 50 m / distance), 0 beyond the radius)
+    EN->>CR: beats_chance(rules)
+    CR-->>EN: only rules above the same rule in all 20 shuffles, with times_chance
+    EN->>DB: one REPEATABLE READ snapshot, 45 s timeout
+    EN->>DB: baskets of the mapped businesses in the study area (ST_DWithin in EPSG:32636)
     opt a target category was chosen
-        EN->>EN: candidate cells (match an antecedent, no mapped target in the cell)
-        EN->>DB: straight-line distance to the nearest mapped target
+        EN->>DB: sample points every 100 m and their baskets
+        EN->>EN: candidates = a rule matches and no target within 100 m
     end
-    EN-->>API: cells, rules, candidates, category counts, snapshot metadata
-    API-->>FE: analysis JSON (not answer-cached)
-    FE-->>U: rules list, grid on the map, a selected rule and its candidates, CSV export
+    EN-->>API: rules, business points, candidates, category counts, snapshot metadata
+    API-->>FE: compact analysis JSON (not answer-cached)
+    FE-->>U: rules with times chance, businesses and candidate points on the map, CSV export
+```
+
+## 4. Site finder – the `site_finder` tool and `POST /api/site/rerank`
+
+For «where should I open a café?». One tool call ranks the places; the sliders re-rank them later without the
+database or the LLM.
+
+![Site finder](img/sequence_site_finder.png)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant FE as Web app<br/>(React)
+    participant API as Backend<br/>(FastAPI)
+    participant AG as Agent<br/>(LangChain + Groq)
+    participant SF as Site finder<br/>(geo/site_selection.py)
+    participant EN as Association engine
+    participant DB as PostGIS
+
+    U->>FE: "Where should I open a cafe in Ramallah?"
+    FE->>API: POST /api/ask
+    API->>AG: ask(question)
+    AG->>AG: set_study_area(Ramallah)
+    AG->>SF: site_finder(business = cafes)
+    SF->>EN: analyze(area, target = cafes, 500 m)
+    EN-->>SF: rules for cafes + candidate points (retry at 1000 m if no rule)
+    SF->>DB: per point: nearest competitor and main road, zoning and buildings in a 100 m circle
+    DB-->>SF: measured values
+    SF->>SF: scale 0-1, weighted sum (preset weights), top 10 at least 500 m apart, labels
+    SF-->>AG: short JSON (top 5, no population)
+    AG-->>API: answer text
+    API-->>FE: answer + view (top 10, map points, competitors)
+    FE-->>U: table, sliders, numbered points on the map
+    U->>FE: moves a slider
+    FE->>API: POST /api/site/rerank {weights}
+    API->>SF: apply_weights(scored points kept in the session)
+    SF-->>API: new top 10
+    API-->>FE: new ranking (report updated too)
 ```
